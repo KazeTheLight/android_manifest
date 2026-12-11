@@ -81,6 +81,27 @@ class FastbootCiTests(unittest.TestCase):
                 self.assertEqual(fastboot_ci.find_tool(root, "mkbootimg.py"), expected)
                 fetch.assert_called_once_with(root)
 
+    def test_normalize_checkpoint_layouts(self):
+        def build_checkpoint(base, nested):
+            dist = base / "out" / "dist" if nested else base
+            kernel_dir = dist / "kernel_device_modules-6.18" / "mgk_64_k66_kernel_aarch64.user"
+            kernel_dir.mkdir(parents=True)
+            (kernel_dir / "Image.lz4").write_bytes(b"fake kernel")
+            (kernel_dir / "module.ko").write_bytes(b"fake module")
+
+        for nested in (True, False):
+            with tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary) / "kernel"
+                checkpoint = root / ".checkpoint"
+                checkpoint.mkdir(parents=True)
+                build_checkpoint(checkpoint, nested)
+                evidence = Path(temporary) / "evidence"
+                fastboot_ci.normalize_checkpoint(root, evidence)
+                restored = root / "out" / "dist" / "kernel_device_modules-6.18" / "mgk_64_k66_kernel_aarch64.user" / "Image.lz4"
+                self.assertTrue(restored.is_file())
+                report = fastboot_ci.load_json(evidence / "checkpoint.json")
+                self.assertEqual(report["file_count"], 2)
+
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
         paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["dtbo"]["template_file"]]

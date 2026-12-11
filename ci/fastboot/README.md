@@ -28,6 +28,23 @@ the entry point for the full BSP sync. It is intentionally gated:
    and the Halcyon template validates. Until then the package stage writes
    `fastboot-report.json` with `blocked_missing_template` and fails closed.
 
+## Checkpoints
+
+The workflow is split into two jobs:
+
+- `build` — sync, gate, build, stage. On success it uploads `out/dist` as
+  artifact `klee618-dist-<run_id>-<run_attempt>` (7-day retention).
+- `package` — restores that artifact (or, with `mode=package_only`, one
+  from a previous run given by `build_run_id`/`build_artifact`),
+  normalizes it into `out/dist`, re-stages, packages, and signs. Packaging
+  changes therefore do not require a rebuild: dispatch the workflow with
+  `mode=package_only`, `build_run_id=<run id>`, and optionally
+  `build_artifact=<exact artifact name>` (empty means the newest
+  `klee618-dist-<build_run_id>-*`). An existing dist artifact from another
+  workflow shape can seed packaging the same way by passing its exact
+  name. Re-running only the failed `package` job also reuses the same
+  run's checkpoint.
+
 ## Template inputs still required
 
 Do not guess these values. Fill them from a real Halcyon Android 17 device

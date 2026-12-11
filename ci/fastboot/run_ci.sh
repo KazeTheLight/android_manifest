@@ -40,6 +40,11 @@ bash ./kernel_device_modules-6.18/build.sh
 phase stage
 python3 "$control_dir/ci/fastboot/fastboot_ci.py" stage
 
+if [ "${CHECKPOINT_MODE:-full}" = "build" ]; then
+  phase checkpoint-build-complete
+  exit 0
+fi
+
 phase package
 python3 "$control_dir/ci/fastboot/fastboot_ci.py" package
 phase completed

@@ -367,6 +367,36 @@ def sign_image(avbtool, key, image, partition_name, partition_size, algorithm, r
     ], cwd)
 
 
+def normalize_checkpoint(root, evidence):
+    source = root / ".checkpoint"
+    if not source.is_dir():
+        raise ValueError(f"Checkpoint directory not found: {source}")
+    target = root / "out" / "dist"
+
+    def has_kernel(path):
+        return path.is_dir() and any(p.is_file() for p in path.rglob("Image.lz4"))
+
+    def has_modules(path):
+        return path.is_dir() and any(p.is_file() and p.suffix == ".ko" for p in path.rglob("*.ko"))
+
+    hits = sorted(source.rglob("Image.lz4"))
+    if not hits:
+        raise ValueError("Checkpoint contains no Image.lz4 kernel image")
+    candidates = [source / "out" / "dist", hits[0].parent.parent.parent, hits[0].parent.parent, source]
+    dist_root = next((c for c in candidates if has_kernel(c) and has_modules(c)), None)
+    if dist_root is None:
+        raise ValueError("Checkpoint dist layout not recognized (expected out/dist with Image.lz4 and .ko files)")
+    if target.exists() and any(target.iterdir()):
+        raise ValueError(f"Refusing to overwrite existing dist output: {target}")
+    shutil.copytree(dist_root, target, dirs_exist_ok=True)
+    count = sum(1 for p in target.rglob("*") if p.is_file())
+    write_json(evidence / "checkpoint.json", {
+        "source_dist": str(dist_root),
+        "target_dist": "out/dist",
+        "file_count": count,
+    })
+
+
 def package(root, evidence, config_path=None):
     cfg = load_json(config_path or CONFIG_PATH)
     missing = validate_config(cfg)
@@ -508,7 +538,7 @@ def diagnostics(root, evidence):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("bootstrap", "gate", "stage", "package", "diagnostics"))
+    parser.add_argument("command", choices=("bootstrap", "gate", "stage", "package", "diagnostics", "normalize-checkpoint"))
     args = parser.parse_args()
     root = Path(os.environ["KERNEL_ROOT"])
     evidence = Path(os.environ["EVIDENCE_DIR"])
@@ -519,6 +549,7 @@ def main():
         "stage": stage,
         "package": package,
         "diagnostics": diagnostics,
+        "normalize-checkpoint": normalize_checkpoint,
     }
     try:
         actions[args.command](root, evidence)
