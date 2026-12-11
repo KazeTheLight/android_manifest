@@ -71,7 +71,7 @@
   </project>
   <extend-project name="platform/prebuilts/build-tools" path="prebuilts/build-tools" revision="e25d4821f50af3f6e0b87d7751dfd27037445fe5" />
   <extend-project name="platform/prebuilts/clang-tools" path="prebuilts/clang-tools" revision="4155cb466dcd9b53c6f873829c53aa6f905449dd" />
-  <project remote="aosp" path="prebuilts/clang/host/linux-x86" name="platform/prebuilts/clang/host/linux-x86" revision="4a7d0a5e443c27d8f68fbd46abfab464e1355a69" groups="ddk" clone-depth="1" />
+  <project remote="aosp" path="prebuilts/clang/host/linux-x86" name="platform/prebuilts/clang/host/linux-x86" revision="b089ae46f61ee1e9515dfeeada23b092d0bf8f5a" groups="ddk" clone-depth="1" />
   <extend-project name="platform/prebuilts/fuchsia_sdk" path="prebuilts/fuchsia_sdk" revision="35c2e878b0c3af33eb7bf769c9f8ecebc54e26ef" />
   <extend-project name="platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9" path="prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9" revision="083aa5efe67a40d8c300bfd02293659341975042" />
   <extend-project name="platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" path="prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" revision="b1d5a0acb5df6aed7db41faedd5ff06496df6141" />

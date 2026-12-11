@@ -10,7 +10,14 @@ the entry point for the full BSP sync. It is intentionally gated:
    their superproject gitlink SHAs, and pins the klee projects to full SHAs;
    it does not use runtime superproject resolution or silently fall back to
    upstream branches. (The first run failed in Repo's explicit-superproject
-   path, so the overlay now carries the pins directly.)
+   path, so the overlay now carries the pins directly.) One deliberate
+   deviation: `prebuilts/clang/host/linux-x86` is pinned to a specific
+   `main-kernel-2027` commit instead of the superproject gitlink (r596125),
+   because the pinned klee `build/kernel` Kleaf loads
+   `kleaf/python_toolchain_repository.bzl`, which does not exist at the
+   superproject clang pin. Run 48880623366 passed sync and the revision gate,
+   then failed Bazel analysis on exactly that load. The chosen commit
+   contains that file and the `clang-r596125` toolchain directory.
 3. Compare the resolved manifest and every project HEAD against
    `expected-projects.json`. Any missing, extra, moved, or dirty project fails.
 4. Replay `./kernel_device_modules-6.18/build.sh` from the sync root and
