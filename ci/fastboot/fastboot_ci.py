@@ -25,6 +25,12 @@ AVB_FILES = {
     "avbtool.py": ("avbtool.py", "e5a664a38db623da00f080219bc0ee60a640a9dc4a872803616fae4938ac749b"),
     "testkey_rsa4096.pem": ("test/data/testkey_rsa4096.pem", "6a224754880a57ab9cbd308267cd157d94cf05a1c8cb851aec4090e045d24121"),
 }
+MKBOOTIMG_REVISION = "d2bb0af5ba6d3198a3e99529c97eda1be0b5a093"
+MKBOOTIMG_BASE_URL = f"https://android.googlesource.com/platform/system/tools/mkbootimg/+/{MKBOOTIMG_REVISION}/"
+MKBOOTIMG_FILES = {
+    "mkbootimg.py": ("mkbootimg.py", "37d84b3d162e0bc62e36c1f4e1c63c85ea0caa9f29be023eb2f8efe006ad948c"),
+    "gki/generate_gki_certificate.py": ("gki/generate_gki_certificate.py", "1bb1feec68a13da18d581aa2c631798f86f6bc10b55d587b2dd31446a0f8a203"),
+}
 
 
 def digest(path):
@@ -264,6 +270,9 @@ def validate_config(cfg):
     dtbo_page = _get(cfg, "dtbo", "page_size")
     if not isinstance(dtbo_page, int) or dtbo_page <= 0:
         missing.append("dtbo.page_size")
+    dtbo_template = _get(cfg, "dtbo", "template_file")
+    if dtbo_template and not _template_file(cfg, dtbo_template).exists():
+        missing.append("dtbo.template_file")
     mode = _get(cfg, "avb", "mode")
     if mode not in ("disabled_for_test", "signed"):
         missing.append("avb.mode must be disabled_for_test or signed")
@@ -298,6 +307,8 @@ def find_tool(root, filename):
         for path in search_root.rglob(filename):
             if path.is_file():
                 return path
+    if filename == "mkbootimg.py":
+        return fetch_mkbootimg_tools(root)
     return None
 
 
@@ -305,15 +316,13 @@ def _run(command, cwd):
     subprocess.run(command, cwd=cwd, check=True)
 
 
-def fetch_avb_file(dest_name, tools_dir):
-    remote_path, expected = AVB_FILES[dest_name]
-    dest = tools_dir / dest_name
+def fetch_pinned_file(base_url, remote_path, expected_sha, dest):
     if dest.exists():
-        if digest(dest) == expected:
+        if digest(dest) == expected_sha:
             return dest
-        raise ValueError(f"Pinned AVB file hash mismatch (cached): {dest_name}")
-    tools_dir.mkdir(parents=True, exist_ok=True)
-    url = AVB_BASE_URL + remote_path + "?format=TEXT"
+        raise ValueError(f"Pinned file hash mismatch (cached): {remote_path}")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    url = base_url + remote_path + "?format=TEXT"
     data = None
     for attempt in range(3):
         try:
@@ -325,10 +334,22 @@ def fetch_avb_file(dest_name, tools_dir):
             if attempt == 2:
                 raise
             time.sleep(2 ** attempt)
-    if hashlib.sha256(data).hexdigest() != expected:
-        raise ValueError(f"Pinned AVB file SHA-256 mismatch: {dest_name}")
+    if hashlib.sha256(data).hexdigest() != expected_sha:
+        raise ValueError(f"Pinned file SHA-256 mismatch: {remote_path}")
     dest.write_bytes(data)
     return dest
+
+
+def fetch_avb_file(dest_name, tools_dir):
+    remote_path, expected = AVB_FILES[dest_name]
+    return fetch_pinned_file(AVB_BASE_URL, remote_path, expected, tools_dir / dest_name)
+
+
+def fetch_mkbootimg_tools(root):
+    tools_dir = root / "bootimg-tools"
+    for dest_rel, (remote_path, expected) in MKBOOTIMG_FILES.items():
+        fetch_pinned_file(MKBOOTIMG_BASE_URL, remote_path, expected, tools_dir / dest_rel)
+    return tools_dir / "mkbootimg.py"
 
 
 def sign_image(avbtool, key, image, partition_name, partition_size, algorithm, rollback_index, rollback_location, cwd):
@@ -419,6 +440,8 @@ def package(root, evidence, config_path=None):
     dtbo_candidates = [p for p in stage_report["dtbo_files"] if p.endswith("dtbo.img")]
     if dtbo_candidates:
         shutil.copyfile(root / dtbo_candidates[0], out / "dtbo.img")
+    elif cfg.get("dtbo", {}).get("template_file"):
+        shutil.copyfile(template / cfg["dtbo"]["template_file"], out / "dtbo.img")
     elif cfg.get("dtbo", {}).get("overlay_files"):
         mkdtboimg = find_tool(root, "mkdtboimg.py")
         if mkdtboimg is None:

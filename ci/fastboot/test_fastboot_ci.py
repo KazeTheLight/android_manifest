@@ -73,9 +73,17 @@ class FastbootCiTests(unittest.TestCase):
             self.assertEqual(len(salt), 64)
             self.assertTrue(all(ch in "0123456789abcdef" for ch in salt))
 
+    def test_find_tool_downloads_mkbootimg_when_absent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            expected = root / "bootimg-tools" / "mkbootimg.py"
+            with mock.patch("fastboot_ci.fetch_mkbootimg_tools", return_value=expected) as fetch:
+                self.assertEqual(fastboot_ci.find_tool(root, "mkbootimg.py"), expected)
+                fetch.assert_called_once_with(root)
+
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
-        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"]]
+        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["dtbo"]["template_file"]]
         paths += [entry["path"] for entry in cfg["vendor_boot"]["ramdisk_table"]]
         for rel in paths:
             path = fastboot_ci._template_file(cfg, rel)
