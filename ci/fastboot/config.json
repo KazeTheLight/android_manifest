@@ -1,5 +1,5 @@
 {
-  "ready": false,
+  "ready": true,
   "target_rom": "Halcyon Android 17",
   "template_dir": "template",
   "kernel": {
@@ -41,9 +41,13 @@
   "avb": {
     "mode": "signed",
     "rollback_index_boot": 0,
-    "rollback_index_vendor_boot": null,
-    "rollback_index_dtbo": null,
+    "rollback_index_vendor_boot": 0,
+    "rollback_index_dtbo": 0,
+    "rollback_index_location_boot": 3,
+    "rollback_index_location_vendor_boot": 0,
+    "rollback_index_location_dtbo": 0,
     "signing": {
+      "source": "aosp-testkey",
       "algorithm": "SHA256_RSA4096",
       "key_path": null
     }

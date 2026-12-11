@@ -19,6 +19,12 @@ CONFIG_PATH = HERE / "config.json"
 REPO_LAUNCHER_URL = "https://gerrit.googlesource.com/git-repo/+/83eb32ef8758d5f89bdc7237b7513e40cadd1409/repo?format=TEXT"
 REPO_LAUNCHER_SHA256 = "34adaa763e3e87cee4d19f426d77163e21c96e6a9aa2fd74b83b1854162b33c3"
 PRIVATE_SUFFIXES = {".pem", ".key", ".p12", ".jks"}
+AVB_REVISION = "761178607206f4cb2af79ed9eec52d8cbd814adb"
+AVB_BASE_URL = f"https://android.googlesource.com/platform/external/avb/+/{AVB_REVISION}/"
+AVB_FILES = {
+    "avbtool.py": ("avbtool.py", "e5a664a38db623da00f080219bc0ee60a640a9dc4a872803616fae4938ac749b"),
+    "testkey_rsa4096.pem": ("test/data/testkey_rsa4096.pem", "6a224754880a57ab9cbd308267cd157d94cf05a1c8cb851aec4090e045d24121"),
+}
 
 
 def digest(path):
@@ -262,12 +268,22 @@ def validate_config(cfg):
     if mode not in ("disabled_for_test", "signed"):
         missing.append("avb.mode must be disabled_for_test or signed")
     if mode == "signed":
-        if not _get(cfg, "avb", "signing", "algorithm"):
+        algorithm = _get(cfg, "avb", "signing", "algorithm")
+        if not algorithm:
             missing.append("avb.signing.algorithm")
-        key_rel = _get(cfg, "avb", "signing", "key_path")
-        if not key_rel or not _template_file(cfg, key_rel).exists():
-            missing.append("avb.signing.key_path file (do not commit a real private key)")
-        for key in ("rollback_index_boot", "rollback_index_vendor_boot", "rollback_index_dtbo"):
+        source = _get(cfg, "avb", "signing", "source")
+        if source == "aosp-testkey":
+            if algorithm != "SHA256_RSA4096":
+                missing.append("avb.signing.algorithm must be SHA256_RSA4096 for aosp-testkey")
+            if _get(cfg, "avb", "signing", "key_path"):
+                missing.append("avb.signing.key_path must be null when source is aosp-testkey")
+        else:
+            key_rel = _get(cfg, "avb", "signing", "key_path")
+            if not key_rel or not _template_file(cfg, key_rel).exists():
+                missing.append("avb.signing.key_path file (do not commit a real signing key)")
+        for key in ("rollback_index_boot", "rollback_index_vendor_boot", "rollback_index_dtbo",
+                    "rollback_index_location_boot", "rollback_index_location_vendor_boot",
+                    "rollback_index_location_dtbo"):
             if not isinstance(_get(cfg, "avb", key), int):
                 missing.append(f"avb.{key}")
     return missing
@@ -287,6 +303,47 @@ def find_tool(root, filename):
 
 def _run(command, cwd):
     subprocess.run(command, cwd=cwd, check=True)
+
+
+def fetch_avb_file(dest_name, tools_dir):
+    remote_path, expected = AVB_FILES[dest_name]
+    dest = tools_dir / dest_name
+    if dest.exists():
+        if digest(dest) == expected:
+            return dest
+        raise ValueError(f"Pinned AVB file hash mismatch (cached): {dest_name}")
+    tools_dir.mkdir(parents=True, exist_ok=True)
+    url = AVB_BASE_URL + remote_path + "?format=TEXT"
+    data = None
+    for attempt in range(3):
+        try:
+            with urlopen(url, timeout=60) as response:
+                raw = response.read(4 * 1024 * 1024)
+            data = base64.b64decode(raw, validate=True)
+            break
+        except (OSError, TimeoutError):
+            if attempt == 2:
+                raise
+            time.sleep(2 ** attempt)
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError(f"Pinned AVB file SHA-256 mismatch: {dest_name}")
+    dest.write_bytes(data)
+    return dest
+
+
+def sign_image(avbtool, key, image, partition_name, partition_size, algorithm, rollback_index, rollback_location, cwd):
+    salt = hashlib.sha256(f"klee-fastboot-{partition_name}".encode()).hexdigest()
+    _run([
+        sys.executable, str(avbtool), "add_hash_footer",
+        "--image", str(image),
+        "--partition_size", str(partition_size),
+        "--partition_name", partition_name,
+        "--key", str(key),
+        "--algorithm", algorithm,
+        "--rollback_index", str(rollback_index),
+        "--rollback_index_location", str(rollback_location),
+        "--salt", salt,
+    ], cwd)
 
 
 def package(root, evidence, config_path=None):
@@ -371,6 +428,32 @@ def package(root, evidence, config_path=None):
     else:
         raise ValueError("No dtbo.img in stage output and no dtbo.overlay_files configured")
 
+    avb_cfg = cfg.get("avb", {})
+    status = "packaged_test_only_unsigned"
+    avb_info = {"mode": avb_cfg.get("mode")}
+    if avb_cfg.get("mode") == "signed":
+        tools_dir = root / "avb-tools"
+        avbtool = fetch_avb_file("avbtool.py", tools_dir)
+        key_source = _get(cfg, "avb", "signing", "source")
+        if key_source == "aosp-testkey":
+            key = fetch_avb_file("testkey_rsa4096.pem", tools_dir)
+        else:
+            key = template / cfg["avb"]["signing"]["key_path"]
+        algorithm = cfg["avb"]["signing"]["algorithm"]
+        rollbacks = {
+            "boot": (_get(cfg, "avb", "rollback_index_boot"), _get(cfg, "avb", "rollback_index_location_boot")),
+            "vendor_boot": (_get(cfg, "avb", "rollback_index_vendor_boot"), _get(cfg, "avb", "rollback_index_location_vendor_boot")),
+            "dtbo": (_get(cfg, "avb", "rollback_index_dtbo"), _get(cfg, "avb", "rollback_index_location_dtbo")),
+        }
+        for partition, (rollback_index, rollback_location) in rollbacks.items():
+            sign_image(avbtool, key, out / f"{partition}.img", partition,
+                       cfg["partition_sizes"][partition], algorithm,
+                       rollback_index, rollback_location, root)
+        status = "packaged_aosp_testkey_signed" if key_source == "aosp-testkey" else "packaged_signed"
+        avb_info = {"mode": "signed", "algorithm": algorithm,
+                    "source": key_source or "key_path",
+                    "avb_revision": AVB_REVISION, "key_sha256": digest(key)}
+
     images = []
     for name in ("boot.img", "vendor_boot.img", "dtbo.img"):
         path = out / name
@@ -379,11 +462,7 @@ def package(root, evidence, config_path=None):
         if size > limit:
             raise ValueError(f"{name} size {size} exceeds partition size {limit}")
         images.append({"name": name, "bytes": size, "sha256": digest(path)})
-    if cfg.get("avb", {}).get("mode") == "signed":
-        report = {"status": "blocked_avb_signing_not_implemented", "images": images}
-        write_json(evidence / "fastboot-report.json", report)
-        raise SystemExit(2)
-    report = {"status": "packaged_test_only_unsigned", "images": images}
+    report = {"status": status, "images": images, "avb": avb_info}
     write_json(evidence / "fastboot-report.json", report)
     return report
 

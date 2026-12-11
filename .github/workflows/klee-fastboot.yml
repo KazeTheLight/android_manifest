@@ -39,7 +39,7 @@ jobs:
       - name: Install host prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y ca-certificates device-tree-compiler git gnupg python3 rsync zip
+          sudo apt-get install --no-install-recommends -y ca-certificates device-tree-compiler git gnupg openssl python3 rsync zip
 
       - name: Sync, gate, build, stage, and package
         id: fastboot

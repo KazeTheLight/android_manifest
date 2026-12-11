@@ -49,23 +49,29 @@ class FastbootCiTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fastboot_ci.check_resolved(self.lock, manifest)
 
-    def test_default_config_blocks_packaging(self):
+    def test_default_config_validates_clean(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
-        missing = fastboot_ci.validate_config(cfg)
-        self.assertTrue(any("ready=false" in item for item in missing))
-        self.assertTrue(any("avb.signing.key_path" in item for item in missing))
-        self.assertTrue(any("avb.rollback_index_dtbo" in item for item in missing))
+        self.assertEqual(fastboot_ci.validate_config(cfg), [])
         with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci.subprocess.run") as run:
             root = Path(temporary) / "kernel"
             root.mkdir()
             evidence = Path(temporary) / "evidence"
             evidence.mkdir()
-            with self.assertRaises(SystemExit) as caught:
+            with self.assertRaises(ValueError):
                 fastboot_ci.package(root, evidence)
-            self.assertEqual(caught.exception.code, 2)
             run.assert_not_called()
-            report = fastboot_ci.load_json(evidence / "fastboot-report.json")
-            self.assertEqual(report["status"], "blocked_missing_template")
+
+    def test_sign_image_builds_hash_footer_command(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci._run") as run:
+            fastboot_ci.sign_image(Path("avbtool.py"), Path("key.pem"), Path("boot.img"),
+                                   "boot", 67108864, "SHA256_RSA4096", 0, 3, Path(temporary))
+            command = run.call_args[0][0]
+            self.assertIn("add_hash_footer", command)
+            self.assertEqual(command[command.index("--partition_name") + 1], "boot")
+            self.assertEqual(command[command.index("--rollback_index_location") + 1], "3")
+            salt = command[command.index("--salt") + 1]
+            self.assertEqual(len(salt), 64)
+            self.assertTrue(all(ch in "0123456789abcdef" for ch in salt))
 
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)

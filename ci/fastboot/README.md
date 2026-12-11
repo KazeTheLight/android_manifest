@@ -39,19 +39,25 @@ maintainer-supplied klee BoardConfig. OS version/patch level (17.0.0 /
 Halcyon images, as were the two vendor ramdisk fragments and the DTB in
 `template/`; the stock `boot.img` carries no ramdisk (the generic ramdisk
 lives in the separate `init_boot` partition, which this CI does not
-produce), so `boot.ramdisk` is null. Still blocking packaging: the AVB
-signing key file and the vendor_boot/dtbo rollback indexes.
+produce), so `boot.ramdisk` is null. AVB signing now uses the pinned AOSP
+testkey at packaging time (see below), so no template input remains
+blocking and `ready` is true.
 
 - kernel page size, boot header version, base and offsets, OS version and
   patch level;
 - vendor_boot header version, board id or bootconfig, and the vendor ramdisk
   fragment table with files under `ci/fastboot/template/`;
-- boot ramdisk file under the template directory;
+- boot ramdisk file under the template directory (none for this GKI layout;
+  the generic ramdisk is in `init_boot`, which this CI does not produce);
 - partition sizes for `boot`, `vendor_boot`, and `dtbo`;
-- AVB mode. For a test build, `disabled_for_test` means the produced images
-  are unsigned and may require a device/bootloader setup that accepts them.
-  Signed mode currently fails closed because AVB signing is not implemented
-  here, and a real private key must never be committed to this public repo.
+- AVB mode `signed` with `source: aosp-testkey`: `avbtool.py` and the AOSP
+  test key are downloaded at packaging time from a pinned `external/avb`
+  commit, SHA-256-verified, and each partition gets a standalone hash
+  footer (`SHA256_RSA4096`). This matches how the stock Halcyon `boot.img`
+  is signed (its vbmeta public key is the AOSP test key). Rollback locations
+  come from the BoardConfig (boot = 3) and the stock vbmeta headers (0 for
+  vendor_boot/dtbo). Testkey-signed images are for unlocked/test setups
+  only; a real signing key must never be committed to this public repo.
 
 `mkdtimg --page_size=2048` in the inherited extract script is DT-table
 alignment, not the ARM64 kernel page size. Keep those fields separate.
