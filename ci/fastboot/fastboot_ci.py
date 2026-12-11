@@ -11,6 +11,7 @@ import sys
 import time
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
+import zipfile
 
 
 HERE = Path(__file__).resolve().parent
@@ -371,6 +372,16 @@ def normalize_checkpoint(root, evidence):
     source = root / ".checkpoint"
     if not source.is_dir():
         raise ValueError(f"Checkpoint directory not found: {source}")
+    for zip_path in sorted(source.glob("*.zip")):
+        dest = source / (zip_path.stem + ".unpacked")
+        dest.mkdir(parents=True, exist_ok=True)
+        root_resolved = dest.resolve()
+        with zipfile.ZipFile(zip_path) as archive:
+            for member in archive.infolist():
+                target_path = (dest / member.filename).resolve()
+                if not str(target_path).startswith(str(root_resolved)):
+                    raise ValueError(f"Unsafe zip member path: {member.filename}")
+                archive.extract(member, dest)
     target = root / "out" / "dist"
 
     def has_kernel(path):

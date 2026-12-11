@@ -102,6 +102,22 @@ class FastbootCiTests(unittest.TestCase):
                 report = fastboot_ci.load_json(evidence / "checkpoint.json")
                 self.assertEqual(report["file_count"], 2)
 
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary) / "kernel"
+            checkpoint = root / ".checkpoint"
+            checkpoint.mkdir(parents=True)
+            staging = Path(temporary) / "staging"
+            build_checkpoint(staging, False)
+            import zipfile
+            with zipfile.ZipFile(checkpoint / "kernel-test.zip", "w") as archive:
+                for path in staging.rglob("*"):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(staging))
+            evidence = Path(temporary) / "evidence"
+            fastboot_ci.normalize_checkpoint(root, evidence)
+            restored = root / "out" / "dist" / "kernel_device_modules-6.18" / "mgk_64_k66_kernel_aarch64.user" / "Image.lz4"
+            self.assertTrue(restored.is_file())
+
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
         paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["dtbo"]["template_file"]]
