@@ -4,3 +4,6 @@ ci/fastboot/*.sh text eol=lf
 ci/fastboot/*.json text eol=lf
 ci/fastboot/*.xml text eol=lf
 ci/fastboot/*.md text eol=lf
+ci/fastboot/template/*.txt text eol=lf
+ci/fastboot/template/*.img binary
+ci/fastboot/template/**/*.lz4 binary

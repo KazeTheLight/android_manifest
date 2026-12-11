@@ -11,18 +11,23 @@
     "second_offset": null,
     "tags_offset": "0x07c88000",
     "dtb_offset": "0x07c88000",
-    "os_version": null,
-    "os_patch_level": null,
-    "include_dtb": true
+    "os_version": "17.0.0",
+    "os_patch_level": "2026-11",
+    "include_dtb": false
   },
   "boot": {
-    "ramdisk": "ramdisk/boot-ramdisk.cpio.xz"
+    "ramdisk": null
   },
   "vendor_boot": {
-    "header_version": null,
+    "header_version": 4,
     "board_id": null,
+    "dtb": "dtb.img",
+    "cmdline": "bootopt=64S3,32N2,64N2 rcupdate.rcu_expedited=1 rcu_nocbs=all rcutree.enable_rcu_lazy log_buf_len=1024K sysctl.kernel.sched_pelt_multiplier=4 cgroup.memory=nokmem cgroup_disable=memory kasan=off bootconfig",
     "bootconfig": "bootconfig.txt",
-    "ramdisk_table": []
+    "ramdisk_table": [
+      {"name": "", "type": 1, "path": "vendor_ramdisk/platform.cpio.lz4"},
+      {"name": "recovery", "type": 2, "path": "vendor_ramdisk/recovery.cpio.lz4"}
+    ]
   },
   "dtbo": {
     "page_size": 2048,

@@ -53,8 +53,8 @@ class FastbootCiTests(unittest.TestCase):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
         missing = fastboot_ci.validate_config(cfg)
         self.assertTrue(any("ready=false" in item for item in missing))
-        self.assertTrue(any("kernel.os_version" in item for item in missing))
-        self.assertTrue(any("vendor_boot.header_version" in item for item in missing))
+        self.assertTrue(any("avb.signing.key_path" in item for item in missing))
+        self.assertTrue(any("avb.rollback_index_dtbo" in item for item in missing))
         with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci.subprocess.run") as run:
             root = Path(temporary) / "kernel"
             root.mkdir()
@@ -66,6 +66,14 @@ class FastbootCiTests(unittest.TestCase):
             run.assert_not_called()
             report = fastboot_ci.load_json(evidence / "fastboot-report.json")
             self.assertEqual(report["status"], "blocked_missing_template")
+
+    def test_stock_template_files_present(self):
+        cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
+        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"]]
+        paths += [entry["path"] for entry in cfg["vendor_boot"]["ramdisk_table"]]
+        for rel in paths:
+            path = fastboot_ci._template_file(cfg, rel)
+            self.assertTrue(path.is_file() and path.stat().st_size > 0, rel)
 
     def test_stage_inventories_and_redacts_private_keys(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -235,7 +235,7 @@ def validate_config(cfg):
         if _get(cfg, "kernel", key) is None:
             missing.append(f"kernel.{key}")
     boot_ramdisk = _get(cfg, "boot", "ramdisk")
-    if not boot_ramdisk or not _template_file(cfg, boot_ramdisk).exists():
+    if boot_ramdisk and not _template_file(cfg, boot_ramdisk).exists():
         missing.append("boot.ramdisk template file")
     if _get(cfg, "vendor_boot", "header_version") not in (3, 4):
         missing.append("vendor_boot.header_version must be 3 or 4")
@@ -243,11 +243,14 @@ def validate_config(cfg):
     if not table:
         missing.append("vendor_boot.ramdisk_table must list Halcyon vendor ramdisk fragments")
     for index, entry in enumerate(table):
-        if not entry.get("name") or not entry.get("type"):
+        if entry.get("name") is None or not entry.get("type"):
             missing.append(f"vendor_boot.ramdisk_table[{index}] name/type")
         rel = entry.get("path")
         if not rel or not _template_file(cfg, rel).exists():
             missing.append(f"vendor_boot.ramdisk_table[{index}] file")
+    vendor_dtb = _get(cfg, "vendor_boot", "dtb")
+    if vendor_dtb and not _template_file(cfg, vendor_dtb).exists():
+        missing.append("vendor_boot.dtb template file")
     for key in ("boot", "vendor_boot", "dtbo"):
         value = _get(cfg, "partition_sizes", key)
         if not isinstance(value, int) or value <= 0:
@@ -309,7 +312,6 @@ def package(root, evidence, config_path=None):
     boot_cmd = [
         sys.executable, str(mkbootimg),
         "--kernel", str(kernel),
-        "--ramdisk", str(template / cfg["boot"]["ramdisk"]),
         "--pagesize", str(kernel_cfg["page_size"]),
         "--base", str(kernel_cfg["base"]),
         "--kernel_offset", str(kernel_cfg["kernel_offset"]),
@@ -319,6 +321,8 @@ def package(root, evidence, config_path=None):
         "--header_version", str(kernel_cfg["header_version"]),
         "-o", str(out / "boot.img"),
     ]
+    if cfg.get("boot", {}).get("ramdisk"):
+        boot_cmd += ["--ramdisk", str(template / cfg["boot"]["ramdisk"])]
     for flag, key in (("--second_offset", "second_offset"), ("--tags_offset", "tags_offset"), ("--dtb_offset", "dtb_offset")):
         if kernel_cfg.get(key) is not None:
             boot_cmd += [flag, str(kernel_cfg[key])]
@@ -331,9 +335,24 @@ def package(root, evidence, config_path=None):
         "--vendor_boot", str(out / "vendor_boot.img"),
         "--header_version", str(cfg["vendor_boot"]["header_version"]),
         "--pagesize", str(kernel_cfg["page_size"]),
+        "--base", str(kernel_cfg["base"]),
+        "--kernel_offset", str(kernel_cfg["kernel_offset"]),
+        "--ramdisk_offset", str(kernel_cfg["ramdisk_offset"]),
+        "--tags_offset", str(kernel_cfg["tags_offset"]),
+        "--dtb_offset", str(kernel_cfg["dtb_offset"]),
     ]
+    if cfg["vendor_boot"].get("dtb"):
+        vendor_cmd += ["--dtb", str(template / cfg["vendor_boot"]["dtb"])]
+    if cfg["vendor_boot"].get("cmdline"):
+        vendor_cmd += ["--vendor_cmdline", cfg["vendor_boot"]["cmdline"]]
+    ramdisk_types = {0: "none", 1: "platform", 2: "recovery", 3: "dlkm"}
     for entry in cfg["vendor_boot"]["ramdisk_table"]:
-        vendor_cmd += ["--vendor_ramdisk", str(template / entry["path"])]
+        frag_type = ramdisk_types.get(entry.get("type"), str(entry.get("type")))
+        vendor_cmd += [
+            "--ramdisk_type", frag_type,
+            "--ramdisk_name", entry.get("name") or "",
+            "--vendor_ramdisk_fragment", str(template / entry["path"]),
+        ]
     if cfg["vendor_boot"].get("bootconfig"):
         vendor_cmd += ["--vendor_bootconfig", str(template / cfg["vendor_boot"]["bootconfig"])]
     if cfg["vendor_boot"].get("board_id") is not None:

@@ -34,9 +34,13 @@ Do not guess these values. Fill them from a real Halcyon Android 17 device
 tree / BoardConfig and stock template for klee: kernel page size, boot header
 version, base/offsets, partition sizes, the AVB testkey algorithm and boot
 rollback index, and the vendor bootconfig now come from the
-maintainer-supplied klee BoardConfig. Still missing and therefore still
-blocking packaging: OS version/patch level, an explicit vendor_boot header
-version, and the actual ramdisk / vendor-ramdisk files.
+maintainer-supplied klee BoardConfig. OS version/patch level (17.0.0 /
+2026-11) and the vendor_boot header version (4) were read from stock
+Halcyon images, as were the two vendor ramdisk fragments and the DTB in
+`template/`; the stock `boot.img` carries no ramdisk (the generic ramdisk
+lives in the separate `init_boot` partition, which this CI does not
+produce), so `boot.ramdisk` is null. Still blocking packaging: the AVB
+signing key file and the vendor_boot/dtbo rollback indexes.
 
 - kernel page size, boot header version, base and offsets, OS version and
   patch level;
