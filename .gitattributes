@@ -1,0 +1,6 @@
+.github/workflows/*.yml text eol=lf
+ci/fastboot/*.py text eol=lf
+ci/fastboot/*.sh text eol=lf
+ci/fastboot/*.json text eol=lf
+ci/fastboot/*.xml text eol=lf
+ci/fastboot/*.md text eol=lf

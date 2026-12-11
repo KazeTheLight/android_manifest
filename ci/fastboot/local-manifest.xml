@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <remote name="klee-blobs" fetch="https://github.com/KazeTheLight" />
+
+    <remove-project name="kernel/build" />
+    <remove-project name="kernel/common" />
+    <remove-project name="kernel/prebuilts/build-tools" />
+    <remove-project name="platform/prebuilts/clang/host/linux-x86" />
+
+    <project remote="klee-blobs" path="build/kernel" name="android_build_kernel"
+             revision="a19b7e7bd6dbf1dc52c994ec7f4feac4d762e9a8">
+        <linkfile src="kleaf/bazel.sh" dest="tools/bazel" />
+        <linkfile src="build_test.sh" dest="build/build_test.sh" />
+        <linkfile src="config.sh" dest="build/config.sh" />
+        <linkfile src="multi-switcher.sh" dest="build/multi-switcher.sh" />
+        <linkfile src="abi" dest="build/abi" />
+        <linkfile src="static_analysis" dest="build/static_analysis" />
+    </project>
+
+    <project remote="klee-blobs" name="kernel-build-bazel_mgk_rules" path="build/bazel_mgk_rules"
+             revision="d5c489fdbd354326d1560499ecf71eeed6f1e3f0">
+        <linkfile src="BUILD.bazel" dest="BUILD" />
+        <linkfile src="kleaf/bazel.WORKSPACE" dest="WORKSPACE" />
+        <linkfile src="bzlmod/mgk.MODULE.bazel" dest="MODULE.bazel" />
+    </project>
+
+    <project remote="klee-blobs" path="build/bazel_common_rules" name="android_build_bazel_common_rules"
+             revision="74242f5fbf5fa18610c5b5d042a297a63e2f3240" />
+
+    <project remote="aosp" path="external/protobuf" name="platform/external/protobuf"
+             revision="c8206780937dba60e53ce2fef7cc57c50439c30b" />
+    <project remote="aosp" path="external/stg" name="platform/external/stg"
+             revision="7e86d0cbaff17206dc9db71f85c99118234e5cd9" />
+
+    <project remote="klee-blobs" path="prebuilts/kernel-build-tools" name="android_prebuilts_kernel_build_tools"
+             revision="2c19c3a3f69c59325e9e57e5532a7716f7f7a796" />
+
+    <project remote="aosp" path="prebuilts/clang/host/linux-x86" name="platform/prebuilts/clang/host/linux-x86"
+             revision="4a7d0a5e443c27d8f68fbd46abfab464e1355a69" groups="ddk" clone-depth="1" />
+
+    <project remote="klee-blobs" name="android_kernel" path="kernel-6.18"
+             revision="bd74cee0431370b22407ec275db4c52b41c3038d">
+        <linkfile src="bazel/constants.scl" dest="build.config.constants" />
+    </project>
+
+    <project remote="klee-blobs" name="android_kernel_device_modules" path="kernel_device_modules-6.18"
+             revision="77b45c4e5ed4da0b97f61ffd2fbedec96a430bee">
+        <linkfile src="build.config.mtk_kernel_device_modules" dest="build.config" />
+    </project>
+
+    <project remote="klee-blobs" name="android_vendor_mediatek_kernel_modules" path="vendor/mediatek/kernel_modules"
+             revision="c70d386a9c057ea8838f29452d3bde6b2aeb24f0" />
+</manifest>

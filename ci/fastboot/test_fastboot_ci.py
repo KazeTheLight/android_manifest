@@ -1,0 +1,101 @@
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+import xml.etree.ElementTree as ET
+
+import fastboot_ci
+
+
+class FastbootCiTests(unittest.TestCase):
+    def setUp(self):
+        self.lock = fastboot_ci.load_json(fastboot_ci.LOCK_PATH)
+
+    def manifest(self):
+        root = ET.Element("manifest")
+        for project in self.lock["projects"]:
+            ET.SubElement(root, "project", path=project["path"], name=project["name"], revision=project["revision"])
+        return root
+
+    def test_lock_has_64_projects_and_pinned_removals(self):
+        self.assertEqual(len(self.lock["projects"]), 64)
+        self.assertEqual(
+            self.lock["removed_aosp_paths"],
+            ["build/kernel", "common", "prebuilts/clang/host/linux-x86", "prebuilts/kernel-build-tools"],
+        )
+        revisions = {item["path"]: item["revision"] for item in self.lock["projects"]}
+        self.assertEqual(revisions["kernel-6.18"], "bd74cee0431370b22407ec275db4c52b41c3038d")
+        self.assertEqual(revisions["prebuilts/clang/host/linux-x86"], "4a7d0a5e443c27d8f68fbd46abfab464e1355a69")
+
+    def test_exact_resolved_manifest_passes(self):
+        self.assertEqual(set(fastboot_ci.check_resolved(self.lock, self.manifest())), {p["path"] for p in self.lock["projects"]})
+
+    def test_floating_revision_fails(self):
+        manifest = self.manifest()
+        manifest.find("project").set("revision", "bsp-klee-c-oss")
+        with self.assertRaises(ValueError):
+            fastboot_ci.check_resolved(self.lock, manifest)
+
+    def test_missing_and_extra_projects_fail(self):
+        manifest = self.manifest()
+        manifest.remove(manifest.find("project"))
+        with self.assertRaises(ValueError):
+            fastboot_ci.check_resolved(self.lock, manifest)
+        manifest = self.manifest()
+        ET.SubElement(manifest, "project", path="vendor/unexpected", name="unexpected", revision="a" * 40)
+        with self.assertRaises(ValueError):
+            fastboot_ci.check_resolved(self.lock, manifest)
+
+    def test_default_config_blocks_packaging(self):
+        cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
+        missing = fastboot_ci.validate_config(cfg)
+        self.assertTrue(any("ready=false" in item for item in missing))
+        self.assertTrue(any("kernel.page_size" in item for item in missing))
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci.subprocess.run") as run:
+            root = Path(temporary) / "kernel"
+            root.mkdir()
+            evidence = Path(temporary) / "evidence"
+            evidence.mkdir()
+            with self.assertRaises(SystemExit) as caught:
+                fastboot_ci.package(root, evidence)
+            self.assertEqual(caught.exception.code, 2)
+            run.assert_not_called()
+            report = fastboot_ci.load_json(evidence / "fastboot-report.json")
+            self.assertEqual(report["status"], "blocked_missing_template")
+
+    def test_stage_inventories_and_redacts_private_keys(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            dist = root / "out/dist"
+            dist.mkdir(parents=True)
+            (dist / "Image.lz4").write_bytes(b"fake kernel image for inventory test")
+            (dist / "module.ko").write_bytes(b"fake module")
+            (dist / "mt6899.dtb").write_bytes(b"fake dtb")
+            (dist / "signing_key.pem").write_bytes(b"not a real key")
+            evidence = root / "evidence"
+            report = fastboot_ci.stage(root, evidence)
+            self.assertEqual(report["ko_count"], 1)
+            self.assertEqual(report["kernel_candidates"], ["out/dist/Image.lz4"])
+            pem = [item for item in report["files"] if item["path"].endswith(".pem")][0]
+            self.assertEqual(pem["sha256"], "omitted_private_key")
+            self.assertEqual(
+                fastboot_ci.digest(dist / "Image.lz4"),
+                hashlib.sha256(b"fake kernel image for inventory test").hexdigest(),
+            )
+
+    def test_overlay_is_pinned_to_kaze_forks(self):
+        overlay = ET.parse(fastboot_ci.HERE / "local-manifest.xml").getroot()
+        remote = overlay.find("remote")
+        self.assertEqual(remote.get("fetch"), "https://github.com/KazeTheLight")
+        self.assertEqual(len(overlay.findall("remove-project")), 4)
+        for project in overlay.findall("project"):
+            revision = project.get("revision")
+            self.assertEqual(len(revision), 40, project.get("path"))
+            self.assertTrue(all(ch in "0123456789abcdef" for ch in revision), project.get("path"))
+
+
+if __name__ == "__main__":
+    unittest.main()

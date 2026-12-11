@@ -1,0 +1,70 @@
+name: Klee 6.18 fastboot images
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/fastboot-images]
+    paths:
+      - .github/workflows/klee-fastboot.yml
+      - ci/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: klee-fastboot-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fastboot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout CI files
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set isolated workspaces
+        run: |
+          printf 'KERNEL_ROOT=%s/klee618\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+          printf 'EVIDENCE_DIR=%s/ci-evidence\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Test packaging helpers
+        run: python3 -m unittest discover -s ci/fastboot -p 'test_*.py' -v
+
+      - name: Install host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ca-certificates device-tree-compiler git gnupg python3 rsync zip
+
+      - name: Sync, gate, build, stage, and package
+        id: fastboot
+        run: bash ci/fastboot/run_ci.sh
+
+      - name: Collect final diagnostics
+        if: ${{ always() }}
+        run: python3 ci/fastboot/fastboot_ci.py diagnostics
+
+      - name: Upload diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: klee618-fastboot-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-evidence/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 6
+
+      - name: Upload fastboot images
+        if: ${{ success() && steps.fastboot.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: klee618-fastboot-images-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.KERNEL_ROOT }}/out-fastboot/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 1

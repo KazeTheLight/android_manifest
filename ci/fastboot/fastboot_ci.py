@@ -1,0 +1,410 @@
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import time
+from urllib.request import urlopen
+import xml.etree.ElementTree as ET
+
+
+HERE = Path(__file__).resolve().parent
+LOCK_PATH = HERE / "expected-projects.json"
+CONFIG_PATH = HERE / "config.json"
+REPO_LAUNCHER_URL = "https://gerrit.googlesource.com/git-repo/+/83eb32ef8758d5f89bdc7237b7513e40cadd1409/repo?format=TEXT"
+REPO_LAUNCHER_SHA256 = "34adaa763e3e87cee4d19f426d77163e21c96e6a9aa2fd74b83b1854162b33c3"
+PRIVATE_SUFFIXES = {".pem", ".key", ".p12", ".jks"}
+
+
+def digest(path):
+    result = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            result.update(block)
+    return result.hexdigest()
+
+
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def load_json(path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def git(path, *args):
+    return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+
+
+def resources(root):
+    disk_path = root if root.exists() else root.parent
+    disk = shutil.disk_usage(disk_path)
+    result = {
+        "architecture": platform.machine(),
+        "cpu_count": os.cpu_count(),
+        "disk_free_bytes": disk.free,
+        "disk_total_bytes": disk.total,
+        "image_os": os.environ.get("ImageOS"),
+        "image_version": os.environ.get("ImageVersion"),
+    }
+    meminfo = Path("/proc/meminfo")
+    if meminfo.exists():
+        result["memory"] = "\n".join(
+            line for line in meminfo.read_text().splitlines()
+            if line.startswith(("MemTotal:", "MemAvailable:", "SwapTotal:"))
+        )
+    return result
+
+
+def fetch_launcher(evidence):
+    for attempt in range(3):
+        try:
+            with urlopen(REPO_LAUNCHER_URL, timeout=60) as response:
+                raw = response.read(1024 * 1024)
+            launcher = base64.b64decode(raw, validate=True)
+            if hashlib.sha256(launcher).hexdigest() != REPO_LAUNCHER_SHA256:
+                raise ValueError("Repo launcher SHA-256 mismatch")
+            path = evidence / "repo"
+            with path.open("xb") as output:
+                output.write(launcher)
+            path.chmod(0o755)
+            return
+        except (OSError, TimeoutError):
+            if attempt == 2:
+                raise
+            time.sleep(2**attempt)
+
+
+def bootstrap(root, evidence):
+    if root.exists():
+        raise FileExistsError("Kernel workspace must be new; refusing to reuse or delete it")
+    snapshot = resources(root)
+    write_json(evidence / "runner-before-sync.json", snapshot)
+    if snapshot["architecture"] not in ("x86_64", "AMD64"):
+        raise ValueError("Pinned host tooling requires Linux x86-64")
+    if snapshot["disk_free_bytes"] < 12 * 1024**3:
+        raise ValueError("Less than 12 GiB free before sync; no cleanup or paid-runner fallback is automatic")
+    fetch_launcher(evidence)
+    for name in ("expected-projects.json", "config.json", "local-manifest.xml"):
+        shutil.copyfile(HERE / name, evidence / name)
+    lock = load_json(LOCK_PATH)
+    write_json(evidence / "scope.json", {
+        "milestone": "klee 6.18 fastboot packaging gate",
+        "target_rom": "Halcyon Android 17",
+        "aosp_manifest_revision": lock["aosp_manifest_revision"],
+        "superproject_revision": lock["superproject_revision"],
+        "repo_revision": lock["repo_revision"],
+        "expected_projects": len(lock["projects"]),
+        "removed_aosp_paths": lock["removed_aosp_paths"],
+        "workflow_revision": os.environ.get("GITHUB_SHA"),
+        "run_url": f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}",
+    })
+    root.mkdir(parents=True)
+
+
+def check_resolved(lock, manifest_root):
+    projects = manifest_root.findall("project")
+    actual = {}
+    for item in projects:
+        path = item.get("path") or item.get("name")
+        if path in actual:
+            raise ValueError(f"Duplicate resolved project: {path}")
+        actual[path] = item
+    expected = {item["path"]: item for item in lock["projects"]}
+    if set(actual) != set(expected):
+        missing = sorted(set(expected) - set(actual))
+        extra = sorted(set(actual) - set(expected))
+        raise ValueError(f"Resolved project set mismatch; missing={missing} extra={extra}")
+    for path, item in expected.items():
+        if actual[path].get("name") != item["name"] or actual[path].get("revision") != item["revision"]:
+            raise ValueError(f"Resolved name/revision mismatch: {path}")
+    return expected
+
+
+def gate(root, evidence):
+    lock = load_json(LOCK_PATH)
+    if git(root / ".repo/repo", "rev-parse", "HEAD") != lock["repo_revision"]:
+        raise ValueError("Verified Repo revision differs from pinned release")
+    expected = check_resolved(lock, ET.parse(evidence / "resolved-manifest.xml").getroot())
+    records = []
+    for path, item in sorted(expected.items()):
+        actual = git(root / path, "rev-parse", "HEAD")
+        if actual != item["revision"] or git(root / path, "status", "--porcelain", "--untracked-files=no"):
+            raise ValueError(f"Project HEAD mismatch or tracked changes: {path}")
+        records.append({"path": path, "revision": actual, "source": item["source"]})
+    write_json(evidence / "revision-gate.json", {"status": "passed", "projects": records})
+    snapshot = resources(root)
+    write_json(evidence / "runner-before-build.json", snapshot)
+    if snapshot["disk_free_bytes"] < 8 * 1024**3:
+        raise ValueError("Less than 8 GiB free after sync; build not attempted")
+
+
+def copy_configs(root, evidence):
+    configs = []
+    out = root / "out"
+    if out.is_dir():
+        for index, path in enumerate(sorted(out.rglob(".config"))):
+            if index == 20:
+                break
+            if path.is_file():
+                name = f"kernel-config-{index}.txt"
+                shutil.copyfile(path, evidence / name)
+                configs.append({
+                    "source": path.relative_to(root).as_posix(),
+                    "file": name,
+                    "sha256": digest(path),
+                })
+    write_json(evidence / "kernel-configs.json", configs)
+    return configs
+
+
+def stage(root, evidence):
+    dist = root / "out/dist"
+    if not dist.is_dir():
+        raise ValueError("Build output out/dist not found")
+    files = []
+    kernel_candidates = []
+    dtb_files = []
+    dtbo_files = []
+    ko_count = 0
+    for path in sorted(dist.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(root).as_posix()
+        if path.suffix.lower() in PRIVATE_SUFFIXES or path.name == "mtx_signing_key.pem":
+            files.append({"path": rel, "bytes": path.stat().st_size, "sha256": "omitted_private_key"})
+            continue
+        files.append({"path": rel, "bytes": path.stat().st_size, "sha256": digest(path)})
+        if path.name in ("Image.lz4", "Image.gz", "Image"):
+            kernel_candidates.append(rel)
+        if path.suffix == ".dtb":
+            dtb_files.append(rel)
+        if "dtbo" in path.name.lower():
+            dtbo_files.append(rel)
+        if path.suffix == ".ko":
+            ko_count += 1
+    kernel_candidates.sort(key=lambda p: (0 if p.endswith("Image.lz4") else 1 if p.endswith("Image.gz") else 2, p))
+    report = {
+        "dist": "out/dist",
+        "file_count": len(files),
+        "ko_count": ko_count,
+        "kernel_candidates": kernel_candidates,
+        "dtb_files": dtb_files,
+        "dtbo_files": dtbo_files,
+        "files": files,
+    }
+    write_json(evidence / "stage-report.json", report)
+    copy_configs(root, evidence)
+    return report
+
+
+def _get(data, *keys):
+    current = data
+    for key in keys:
+        if not isinstance(current, dict):
+            return None
+        current = current.get(key)
+    return current
+
+
+def _template_file(cfg, rel):
+    if not rel:
+        return None
+    path = Path(rel)
+    if path.is_absolute():
+        return path
+    return HERE / cfg.get("template_dir", "template") / path
+
+
+def validate_config(cfg):
+    missing = []
+    if cfg.get("ready") is not True:
+        missing.append("ready=false: fill a real Halcyon template, then set ready=true")
+    page = _get(cfg, "kernel", "page_size")
+    if page not in (2048, 4096, 16384):
+        missing.append("kernel.page_size must be 2048, 4096, or 16384")
+    if _get(cfg, "kernel", "header_version") not in (2, 3, 4):
+        missing.append("kernel.header_version must be 2, 3, or 4")
+    for key in ("base", "kernel_offset", "ramdisk_offset", "os_version", "os_patch_level"):
+        if _get(cfg, "kernel", key) is None:
+            missing.append(f"kernel.{key}")
+    boot_ramdisk = _get(cfg, "boot", "ramdisk")
+    if not boot_ramdisk or not _template_file(cfg, boot_ramdisk).exists():
+        missing.append("boot.ramdisk template file")
+    if _get(cfg, "vendor_boot", "header_version") not in (3, 4):
+        missing.append("vendor_boot.header_version must be 3 or 4")
+    table = _get(cfg, "vendor_boot", "ramdisk_table") or []
+    if not table:
+        missing.append("vendor_boot.ramdisk_table must list Halcyon vendor ramdisk fragments")
+    for index, entry in enumerate(table):
+        if not entry.get("name") or not entry.get("type"):
+            missing.append(f"vendor_boot.ramdisk_table[{index}] name/type")
+        rel = entry.get("path")
+        if not rel or not _template_file(cfg, rel).exists():
+            missing.append(f"vendor_boot.ramdisk_table[{index}] file")
+    for key in ("boot", "vendor_boot", "dtbo"):
+        value = _get(cfg, "partition_sizes", key)
+        if not isinstance(value, int) or value <= 0:
+            missing.append(f"partition_sizes.{key}")
+    dtbo_page = _get(cfg, "dtbo", "page_size")
+    if not isinstance(dtbo_page, int) or dtbo_page <= 0:
+        missing.append("dtbo.page_size")
+    mode = _get(cfg, "avb", "mode")
+    if mode not in ("disabled_for_test", "signed"):
+        missing.append("avb.mode must be disabled_for_test or signed")
+    if mode == "signed":
+        if not _get(cfg, "avb", "signing", "algorithm"):
+            missing.append("avb.signing.algorithm")
+        key_rel = _get(cfg, "avb", "signing", "key_path")
+        if not key_rel or not _template_file(cfg, key_rel).exists():
+            missing.append("avb.signing.key_path file (do not commit a real private key)")
+        for key in ("rollback_index_boot", "rollback_index_vendor_boot", "rollback_index_dtbo"):
+            if not isinstance(_get(cfg, "avb", key), int):
+                missing.append(f"avb.{key}")
+    return missing
+
+
+def find_tool(root, filename):
+    direct = root / "tools/mkbootimg" / filename
+    if direct.exists():
+        return direct
+    search_root = root / "prebuilts/kernel-build-tools"
+    if search_root.exists():
+        for path in search_root.rglob(filename):
+            if path.is_file():
+                return path
+    return None
+
+
+def _run(command, cwd):
+    subprocess.run(command, cwd=cwd, check=True)
+
+
+def package(root, evidence, config_path=None):
+    cfg = load_json(config_path or CONFIG_PATH)
+    missing = validate_config(cfg)
+    out = root / "out-fastboot"
+    if missing:
+        report = {"status": "blocked_missing_template", "missing": missing}
+        write_json(evidence / "fastboot-report.json", report)
+        print("Fastboot packaging blocked:\n- " + "\n- ".join(missing), file=sys.stderr)
+        raise SystemExit(2)
+
+    stage_report = load_json(evidence / "stage-report.json") if (evidence / "stage-report.json").exists() else stage(root, evidence)
+    if not stage_report["kernel_candidates"]:
+        raise ValueError("No kernel image candidate in out/dist")
+    kernel = root / stage_report["kernel_candidates"][0]
+    template = HERE / cfg.get("template_dir", "template")
+    out.mkdir(parents=True, exist_ok=True)
+    mkbootimg = find_tool(root, "mkbootimg.py")
+    if mkbootimg is None:
+        raise ValueError("mkbootimg.py not found in synced tree")
+    kernel_cfg = cfg["kernel"]
+    boot_cmd = [
+        sys.executable, str(mkbootimg),
+        "--kernel", str(kernel),
+        "--ramdisk", str(template / cfg["boot"]["ramdisk"]),
+        "--pagesize", str(kernel_cfg["page_size"]),
+        "--base", str(kernel_cfg["base"]),
+        "--kernel_offset", str(kernel_cfg["kernel_offset"]),
+        "--ramdisk_offset", str(kernel_cfg["ramdisk_offset"]),
+        "--os_version", str(kernel_cfg["os_version"]),
+        "--os_patch_level", str(kernel_cfg["os_patch_level"]),
+        "--header_version", str(kernel_cfg["header_version"]),
+        "-o", str(out / "boot.img"),
+    ]
+    for flag, key in (("--second_offset", "second_offset"), ("--tags_offset", "tags_offset"), ("--dtb_offset", "dtb_offset")):
+        if kernel_cfg.get(key) is not None:
+            boot_cmd += [flag, str(kernel_cfg[key])]
+    if kernel_cfg.get("include_dtb") and stage_report["dtb_files"]:
+        boot_cmd += ["--dtb", str(root / stage_report["dtb_files"][0])]
+    _run(boot_cmd, root)
+
+    vendor_cmd = [
+        sys.executable, str(mkbootimg),
+        "--vendor_boot", str(out / "vendor_boot.img"),
+        "--header_version", str(cfg["vendor_boot"]["header_version"]),
+        "--pagesize", str(kernel_cfg["page_size"]),
+    ]
+    for entry in cfg["vendor_boot"]["ramdisk_table"]:
+        vendor_cmd += ["--vendor_ramdisk", str(template / entry["path"])]
+    if cfg["vendor_boot"].get("bootconfig"):
+        vendor_cmd += ["--vendor_bootconfig", str(template / cfg["vendor_boot"]["bootconfig"])]
+    if cfg["vendor_boot"].get("board_id") is not None:
+        vendor_cmd += ["--board_id", str(cfg["vendor_boot"]["board_id"])]
+    _run(vendor_cmd, root)
+
+    dtbo_candidates = [p for p in stage_report["dtbo_files"] if p.endswith("dtbo.img")]
+    if dtbo_candidates:
+        shutil.copyfile(root / dtbo_candidates[0], out / "dtbo.img")
+    elif cfg.get("dtbo", {}).get("overlay_files"):
+        mkdtboimg = find_tool(root, "mkdtboimg.py")
+        if mkdtboimg is None:
+            raise ValueError("mkdtboimg.py not found in synced tree")
+        overlays = [str(template / rel) for rel in cfg["dtbo"]["overlay_files"]]
+        _run([sys.executable, str(mkdtboimg), "create", str(out / "dtbo.img"), "--page_size", str(cfg["dtbo"]["page_size"]), *overlays], root)
+    else:
+        raise ValueError("No dtbo.img in stage output and no dtbo.overlay_files configured")
+
+    images = []
+    for name in ("boot.img", "vendor_boot.img", "dtbo.img"):
+        path = out / name
+        size = path.stat().st_size
+        limit = cfg["partition_sizes"][name.removesuffix(".img")]
+        if size > limit:
+            raise ValueError(f"{name} size {size} exceeds partition size {limit}")
+        images.append({"name": name, "bytes": size, "sha256": digest(path)})
+    if cfg.get("avb", {}).get("mode") == "signed":
+        report = {"status": "blocked_avb_signing_not_implemented", "images": images}
+        write_json(evidence / "fastboot-report.json", report)
+        raise SystemExit(2)
+    report = {"status": "packaged_test_only_unsigned", "images": images}
+    write_json(evidence / "fastboot-report.json", report)
+    return report
+
+
+def diagnostics(root, evidence):
+    write_json(evidence / "runner-final.json", resources(root))
+    if not (evidence / "kernel-configs.json").exists():
+        copy_configs(root, evidence)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        phase = (evidence / "phase.txt").read_text().strip() if (evidence / "phase.txt").exists() else "not started"
+        fastboot = ""
+        report_path = evidence / "fastboot-report.json"
+        if report_path.exists():
+            fastboot = f" Fastboot status: `{load_json(report_path).get('status')}`."
+        with open(summary, "a", encoding="utf-8") as output:
+            output.write(f"## Klee 6.18 fastboot CI\n\nLast phase: `{phase}`.{fastboot}\n\n")
+            output.write("Sync/build/packaging gate only. A packaged result is unsigned unless explicitly reported otherwise; compile/package success does not prove recovery, Android boot, or Halcyon compatibility.\n")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=("bootstrap", "gate", "stage", "package", "diagnostics"))
+    args = parser.parse_args()
+    root = Path(os.environ["KERNEL_ROOT"])
+    evidence = Path(os.environ["EVIDENCE_DIR"])
+    evidence.mkdir(parents=True, exist_ok=True)
+    actions = {
+        "bootstrap": bootstrap,
+        "gate": gate,
+        "stage": stage,
+        "package": package,
+        "diagnostics": diagnostics,
+    }
+    try:
+        actions[args.command](root, evidence)
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"CI gate failed: {error}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

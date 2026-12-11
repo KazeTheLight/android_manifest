@@ -1,0 +1,46 @@
+{
+  "ready": false,
+  "target_rom": "Halcyon Android 17",
+  "template_dir": "template",
+  "kernel": {
+    "page_size": null,
+    "header_version": null,
+    "base": null,
+    "kernel_offset": null,
+    "ramdisk_offset": null,
+    "second_offset": null,
+    "tags_offset": null,
+    "dtb_offset": null,
+    "os_version": null,
+    "os_patch_level": null,
+    "include_dtb": false
+  },
+  "boot": {
+    "ramdisk": "ramdisk/boot-ramdisk.cpio.xz"
+  },
+  "vendor_boot": {
+    "header_version": null,
+    "board_id": null,
+    "bootconfig": null,
+    "ramdisk_table": []
+  },
+  "dtbo": {
+    "page_size": 2048,
+    "overlay_files": []
+  },
+  "partition_sizes": {
+    "boot": null,
+    "vendor_boot": null,
+    "dtbo": null
+  },
+  "avb": {
+    "mode": "not_configured",
+    "rollback_index_boot": null,
+    "rollback_index_vendor_boot": null,
+    "rollback_index_dtbo": null,
+    "signing": {
+      "algorithm": null,
+      "key_path": null
+    }
+  }
+}

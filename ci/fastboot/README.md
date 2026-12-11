@@ -1,0 +1,43 @@
+# Klee 6.18 fastboot CI
+
+This workflow is hosted in the `android_manifest` fork because that repo is
+the entry point for the full BSP sync. It is intentionally gated:
+
+1. Verify the pinned Repo launcher by full commit and SHA-256.
+2. Init the AOSP kernel manifest at an immutable commit and sync with the
+   pinned superproject plus `local-manifest.xml` in this directory. The local
+   manifest rewrites `klee-blobs` to `KazeTheLight` and pins the klee projects
+   to full SHAs; it does not silently fall back to upstream branches.
+3. Compare the resolved manifest and every project HEAD against
+   `expected-projects.json`. Any missing, extra, moved, or dirty project fails.
+4. Replay `./kernel_device_modules-6.18/build.sh` from the sync root and
+   inventory `out/dist`. Note that upstream `build.sh` itself passes
+   `--nokmi_symbol_list_violations_check`; a green dist from this CI must not
+   be described as full KMI/ABI compliance.
+5. Package fastboot partition images only if `config.json` is `ready: true`
+   and the Halcyon template validates. Until then the package stage writes
+   `fastboot-report.json` with `blocked_missing_template` and fails closed.
+
+## Template inputs still required
+
+Do not guess these values. Fill them from a real Halcyon Android 17 device
+tree / BoardConfig and stock template for klee:
+
+- kernel page size, boot header version, base and offsets, OS version and
+  patch level;
+- vendor_boot header version, board id or bootconfig, and the vendor ramdisk
+  fragment table with files under `ci/fastboot/template/`;
+- boot ramdisk file under the template directory;
+- partition sizes for `boot`, `vendor_boot`, and `dtbo`;
+- AVB mode. For a test build, `disabled_for_test` means the produced images
+  are unsigned and may require a device/bootloader setup that accepts them.
+  Signed mode currently fails closed because AVB signing is not implemented
+  here, and a real private key must never be committed to this public repo.
+
+`mkdtimg --page_size=2048` in the inherited extract script is DT-table
+alignment, not the ARM64 kernel page size. Keep those fields separate.
+
+Even a packaged result would be a host-built candidate only. Device flashing
+or rebooting still needs explicit approval, a recovery plan, and hash-bound
+known-good stock images. Compile/package success does not prove recovery,
+Android boot, or Halcyon compatibility.
