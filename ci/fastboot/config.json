@@ -3,17 +3,17 @@
   "target_rom": "Halcyon Android 17",
   "template_dir": "template",
   "kernel": {
-    "page_size": null,
-    "header_version": null,
-    "base": null,
-    "kernel_offset": null,
-    "ramdisk_offset": null,
+    "page_size": 4096,
+    "header_version": 4,
+    "base": "0x3fff8000",
+    "kernel_offset": "0x00008000",
+    "ramdisk_offset": "0x26f08000",
     "second_offset": null,
-    "tags_offset": null,
-    "dtb_offset": null,
+    "tags_offset": "0x07c88000",
+    "dtb_offset": "0x07c88000",
     "os_version": null,
     "os_patch_level": null,
-    "include_dtb": false
+    "include_dtb": true
   },
   "boot": {
     "ramdisk": "ramdisk/boot-ramdisk.cpio.xz"
@@ -21,7 +21,7 @@
   "vendor_boot": {
     "header_version": null,
     "board_id": null,
-    "bootconfig": null,
+    "bootconfig": "bootconfig.txt",
     "ramdisk_table": []
   },
   "dtbo": {
@@ -29,17 +29,17 @@
     "overlay_files": []
   },
   "partition_sizes": {
-    "boot": null,
-    "vendor_boot": null,
-    "dtbo": null
+    "boot": 67108864,
+    "vendor_boot": 67108864,
+    "dtbo": 8388608
   },
   "avb": {
-    "mode": "not_configured",
-    "rollback_index_boot": null,
+    "mode": "signed",
+    "rollback_index_boot": 0,
     "rollback_index_vendor_boot": null,
     "rollback_index_dtbo": null,
     "signing": {
-      "algorithm": null,
+      "algorithm": "SHA256_RSA4096",
       "key_path": null
     }
   }
