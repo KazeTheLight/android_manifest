@@ -27,8 +27,7 @@ mkdir -p .repo/local_manifests
 cp "$control_dir/ci/fastboot/local-manifest.xml" .repo/local_manifests/klee618.xml
 
 phase sync
-python3 "$repo_launcher" sync --use-superproject \
-  --superproject-revision="$SUPERPROJECT" \
+python3 "$repo_launcher" sync \
   -c --no-tags --no-clone-bundle -j4 --fail-fast
 python3 "$repo_launcher" manifest -r -o "$EVIDENCE_DIR/resolved-manifest.xml"
 

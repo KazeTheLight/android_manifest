@@ -1,53 +1,87 @@
-<?xml version="1.0" encoding="UTF-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <manifest>
-    <remote name="klee-blobs" fetch="https://github.com/KazeTheLight" />
-
-    <remove-project name="kernel/build" />
-    <remove-project name="kernel/common" />
-    <remove-project name="kernel/prebuilts/build-tools" />
-    <remove-project name="platform/prebuilts/clang/host/linux-x86" />
-
-    <project remote="klee-blobs" path="build/kernel" name="android_build_kernel"
-             revision="a19b7e7bd6dbf1dc52c994ec7f4feac4d762e9a8">
-        <linkfile src="kleaf/bazel.sh" dest="tools/bazel" />
-        <linkfile src="build_test.sh" dest="build/build_test.sh" />
-        <linkfile src="config.sh" dest="build/config.sh" />
-        <linkfile src="multi-switcher.sh" dest="build/multi-switcher.sh" />
-        <linkfile src="abi" dest="build/abi" />
-        <linkfile src="static_analysis" dest="build/static_analysis" />
-    </project>
-
-    <project remote="klee-blobs" name="kernel-build-bazel_mgk_rules" path="build/bazel_mgk_rules"
-             revision="d5c489fdbd354326d1560499ecf71eeed6f1e3f0">
-        <linkfile src="BUILD.bazel" dest="BUILD" />
-        <linkfile src="kleaf/bazel.WORKSPACE" dest="WORKSPACE" />
-        <linkfile src="bzlmod/mgk.MODULE.bazel" dest="MODULE.bazel" />
-    </project>
-
-    <project remote="klee-blobs" path="build/bazel_common_rules" name="android_build_bazel_common_rules"
-             revision="74242f5fbf5fa18610c5b5d042a297a63e2f3240" />
-
-    <project remote="aosp" path="external/protobuf" name="platform/external/protobuf"
-             revision="c8206780937dba60e53ce2fef7cc57c50439c30b" />
-    <project remote="aosp" path="external/stg" name="platform/external/stg"
-             revision="7e86d0cbaff17206dc9db71f85c99118234e5cd9" />
-
-    <project remote="klee-blobs" path="prebuilts/kernel-build-tools" name="android_prebuilts_kernel_build_tools"
-             revision="2c19c3a3f69c59325e9e57e5532a7716f7f7a796" />
-
-    <project remote="aosp" path="prebuilts/clang/host/linux-x86" name="platform/prebuilts/clang/host/linux-x86"
-             revision="4a7d0a5e443c27d8f68fbd46abfab464e1355a69" groups="ddk" clone-depth="1" />
-
-    <project remote="klee-blobs" name="android_kernel" path="kernel-6.18"
-             revision="bd74cee0431370b22407ec275db4c52b41c3038d">
-        <linkfile src="bazel/constants.scl" dest="build.config.constants" />
-    </project>
-
-    <project remote="klee-blobs" name="android_kernel_device_modules" path="kernel_device_modules-6.18"
-             revision="77b45c4e5ed4da0b97f61ffd2fbedec96a430bee">
-        <linkfile src="build.config.mtk_kernel_device_modules" dest="build.config" />
-    </project>
-
-    <project remote="klee-blobs" name="android_vendor_mediatek_kernel_modules" path="vendor/mediatek/kernel_modules"
-             revision="c70d386a9c057ea8838f29452d3bde6b2aeb24f0" />
+  <remote name="klee-blobs" fetch="https://github.com/KazeTheLight" />
+  <remove-project name="kernel/build" />
+  <remove-project name="kernel/common" />
+  <remove-project name="platform/prebuilts/clang/host/linux-x86" />
+  <remove-project name="kernel/prebuilts/build-tools" />
+  <extend-project name="platform/bootable/libbootloader" path="bootable/libbootloader" revision="e2436e8532b6ceefceb1195704c3a2bb77f1ce4c" />
+  <project remote="klee-blobs" path="build/bazel_common_rules" name="android_build_bazel_common_rules" revision="74242f5fbf5fa18610c5b5d042a297a63e2f3240" />
+  <project remote="klee-blobs" path="build/bazel_mgk_rules" name="kernel-build-bazel_mgk_rules" revision="d5c489fdbd354326d1560499ecf71eeed6f1e3f0">
+    <linkfile src="BUILD.bazel" dest="BUILD" />
+    <linkfile src="kleaf/bazel.WORKSPACE" dest="WORKSPACE" />
+    <linkfile src="bzlmod/mgk.MODULE.bazel" dest="MODULE.bazel" />
+  </project>
+  <project remote="klee-blobs" path="build/kernel" name="android_build_kernel" revision="a19b7e7bd6dbf1dc52c994ec7f4feac4d762e9a8">
+    <linkfile src="kleaf/bazel.sh" dest="tools/bazel" />
+    <linkfile src="build_test.sh" dest="build/build_test.sh" />
+    <linkfile src="config.sh" dest="build/config.sh" />
+    <linkfile src="multi-switcher.sh" dest="build/multi-switcher.sh" />
+    <linkfile src="abi" dest="build/abi" />
+    <linkfile src="static_analysis" dest="build/static_analysis" />
+  </project>
+  <extend-project name="kernel/common-modules/trusty" path="common-modules/trusty" revision="753a37b7fde455153b4ea95b7e13da4fc7b5ea55" />
+  <extend-project name="platform/external/virtio-media" path="common-modules/virtio-media" revision="91f58f9602435b3359464d13f27e7b217c356139" />
+  <extend-project name="kernel/common-modules/virtual-device" path="common-modules/virtual-device" revision="d6f0ff6bdb11dca7251b5501e3b4b4be7df57e86" />
+  <extend-project name="kernel/common-modules/wonder" path="common-modules/wonder" revision="5d679744c90c78999e036376f7808a15b4bdf323" />
+  <extend-project name="kernel/devices/google/raviole" path="devices/google/raviole" revision="a40488880d90f354ea095fcc0547a391e8cc0998" />
+  <extend-project name="platform/external/argp-standalone" path="external/argp-standalone" revision="29ae3b2a652d911463989a0274581553ae210bec" />
+  <extend-project name="platform/external/arm-trusted-firmware" path="external/arm-trusted-firmware" revision="927547008fb6ce6b61d3a9820f102089d391aff2" />
+  <extend-project name="platform/external/avb" path="external/avb" revision="514f55780226bd2832b13442e7d59966153c1283" />
+  <extend-project name="platform/external/bazel-contrib-bazel_features" path="external/bazel-contrib-bazel_features" revision="b0305957ee55fc3c2401ec3f2fe476276e350904" />
+  <extend-project name="platform/external/bazel-contrib-rules_devicetree" path="external/bazel-contrib-rules_devicetree" revision="1664374016a47b392b1a16df5d460479975c3998" />
+  <extend-project name="platform/external/bazel-contrib-supply-chain" path="external/bazel-contrib-supply-chain" revision="23bc331c0a9874dad8a49bcf4fc518613f64c3e1" />
+  <extend-project name="platform/external/bazel-skylib" path="external/bazel-skylib" revision="dd13671f0fd8fb53f513e03d56e037a0d88a114f" />
+  <extend-project name="platform/external/bazelbuild-bazel-central-registry" path="external/bazelbuild-bazel-central-registry" revision="37c7fdc1ef273e518f1ded9495c5fc3afc2dabe9" />
+  <extend-project name="platform/external/bazelbuild-platforms" path="external/bazelbuild-platforms" revision="3898a9b2e50a74bfb160dc4f0bf1272ec069ec4a" />
+  <extend-project name="platform/external/bazelbuild-rules_cc" path="external/bazelbuild-rules_cc" revision="404dee97d87af768861d6132d50ff2d05764a330" />
+  <extend-project name="platform/external/bazelbuild-rules_license" path="external/bazelbuild-rules_license" revision="299fc8d0c4b73b8b02a13e85bb147a1cc68d54e2" />
+  <extend-project name="platform/external/bazelbuild-rules_pkg" path="external/bazelbuild-rules_pkg" revision="dfa24037af2af74ccbe49c71239bf3e1f57e165c" />
+  <extend-project name="platform/external/bazelbuild-rules_python" path="external/bazelbuild-rules_python" revision="69d171976d1e64086fc4eaedea0742acf2b431ac" />
+  <extend-project name="platform/external/bazelbuild-rules_rust" path="external/bazelbuild-rules_rust" revision="4d485a2924e0fe6d4f6e476fbab76b5dd6d70428" />
+  <extend-project name="platform/external/bazelbuild-rules_shell" path="external/bazelbuild-rules_shell" revision="c4e9ac5cc4bcaf43c98deade100a1ab2651ead35" />
+  <extend-project name="platform/external/boringssl" path="external/boringssl" revision="0c7499e90d3c703adc5fdaa1dd22ec4c01f29657" />
+  <extend-project name="platform/external/compiler-rt" path="external/compiler-rt" revision="fca7d4641819e50d89374a1dadb615bd8991ebf4" />
+  <extend-project name="platform/external/dtc" path="external/dtc" revision="b1b38550eb3c0df409295aa93560356e12c7fb7d" />
+  <extend-project name="platform/external/dwarves" path="external/dwarves" revision="d884153887ce06fec729061016f7a0b412f08fc6" />
+  <extend-project name="platform/external/elfutils" path="external/elfutils" revision="18392b96e307fce48a9b2854fac27a58013dc199" />
+  <extend-project name="platform/external/googletest" path="external/googletest" revision="b400621859b51abd67be3aef3386e720841e30ac" />
+  <extend-project name="platform/external/kmod" path="external/kmod" revision="720e028e1c864ccfb61b2befad2c38f3f511cf86" />
+  <extend-project name="platform/external/libcap" path="external/libcap" revision="6c0cfcad103ffa9fa0feb570644ac925b7ae944c" />
+  <extend-project name="platform/external/libcap-ng" path="external/libcap-ng" revision="1ee5524f0bfcbbf9c6e4bc7c6aa2181e902f5d79" />
+  <extend-project name="platform/system/libufdt" path="external/libufdt" revision="9b006d4860ff3405583dc4c2bf58453ed54c15b1" />
+  <extend-project name="platform/external/lz4" path="external/lz4" revision="1370096b77602666f8e1f2550aaa489b6867939a" />
+  <extend-project name="platform/external/mtools" path="external/mtools" revision="f8b0c55d92741eae113cdf2177e49f53f0bd3fb5" />
+  <extend-project name="platform/external/obstack" path="external/obstack" revision="d4e6bd505ba5868e89d00cf1613f1629e31c15cb" />
+  <extend-project name="platform/external/open-dice" path="external/open-dice" revision="48faf9f563e574884ac12ffd849fb9712044b494" />
+  <extend-project name="platform/external/pigz" path="external/pigz" revision="9bc9fa17d499ddde88b77820f6d063e16c0cdd42" />
+  <project remote="aosp" path="external/protobuf" name="platform/external/protobuf" revision="c8206780937dba60e53ce2fef7cc57c50439c30b" />
+  <extend-project name="platform/external/python/absl-py" path="external/python/absl-py" revision="a63f315f9cc96721e6b78e2ca93a562d9ee913a3" />
+  <extend-project name="platform/external/rust/android-crates-io" path="external/rust/android-crates-io" revision="6d25dfba2c7f9c91805f4a783bce9d7ab283f8c5" />
+  <project remote="aosp" path="external/stg" name="platform/external/stg" revision="7e86d0cbaff17206dc9db71f85c99118234e5cd9" />
+  <extend-project name="platform/external/toybox" path="external/toybox" revision="7c1c6410fe50cd5b5b1c1d4690a43b15ad80df86" />
+  <extend-project name="platform/external/zlib" path="external/zlib" revision="ba77121a327c13eb7a446cde5997df1453a87355" />
+  <extend-project name="platform/external/zopfli" path="external/zopfli" revision="a2eb9ba9578db4a4a0c86234483f13d9cd3ce93b" />
+  <extend-project name="platform/external/zstd" path="external/zstd" revision="b000196fb5a7988dd038b4b856ab6be0f91c1f9e" />
+  <project remote="klee-blobs" path="kernel-6.18" name="android_kernel" revision="bd74cee0431370b22407ec275db4c52b41c3038d">
+    <linkfile src="bazel/constants.scl" dest="build.config.constants" />
+  </project>
+  <project remote="klee-blobs" path="kernel_device_modules-6.18" name="android_kernel_device_modules" revision="77b45c4e5ed4da0b97f61ffd2fbedec96a430bee">
+    <linkfile src="build.config.mtk_kernel_device_modules" dest="build.config" />
+  </project>
+  <extend-project name="platform/prebuilts/build-tools" path="prebuilts/build-tools" revision="e25d4821f50af3f6e0b87d7751dfd27037445fe5" />
+  <extend-project name="platform/prebuilts/clang-tools" path="prebuilts/clang-tools" revision="4155cb466dcd9b53c6f873829c53aa6f905449dd" />
+  <project remote="aosp" path="prebuilts/clang/host/linux-x86" name="platform/prebuilts/clang/host/linux-x86" revision="4a7d0a5e443c27d8f68fbd46abfab464e1355a69" groups="ddk" clone-depth="1" />
+  <extend-project name="platform/prebuilts/fuchsia_sdk" path="prebuilts/fuchsia_sdk" revision="35c2e878b0c3af33eb7bf769c9f8ecebc54e26ef" />
+  <extend-project name="platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9" path="prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9" revision="083aa5efe67a40d8c300bfd02293659341975042" />
+  <extend-project name="platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" path="prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" revision="b1d5a0acb5df6aed7db41faedd5ff06496df6141" />
+  <extend-project name="platform/prebuilts/gcc/linux-x86/x86/x86_64-linux-android-4.9" path="prebuilts/gcc/linux-x86/x86/x86_64-linux-android-4.9" revision="317f01f3deebab8f1e0630e7bd905209e1e4e6b6" />
+  <extend-project name="platform/prebuilts/jdk/jdk11" path="prebuilts/jdk/jdk11" revision="b43dc974b874d58e939c51c774276d3ed173e4e1" />
+  <project remote="klee-blobs" path="prebuilts/kernel-build-tools" name="android_prebuilts_kernel_build_tools" revision="2c19c3a3f69c59325e9e57e5532a7716f7f7a796" />
+  <extend-project name="toolchain/prebuilts/ndk/r27" path="prebuilts/ndk-r27" revision="86613fbdf16e5d1528ea2015d8ee00c29cc747ae" />
+  <extend-project name="platform/prebuilts/rust-toolchain/linux-x86" path="prebuilts/rust-toolchain/linux-x86" revision="844e1621bcf67c25ceae15bdd3ddd698cbe8df7c" />
+  <extend-project name="device/google/cuttlefish_vmm" path="prebuilts/vmm" revision="a16b575ccd825ed941865e7223dbad10b28956a0" />
+  <extend-project name="platform/external/ltp" path="test/ltp" revision="d2b476ccef156479e0077c1f3b4503b6be46e9ba" />
+  <extend-project name="platform/external/u-boot" path="u-boot" revision="adffd291a17b6c017e73fc6075b91044834f4a26" />
+  <project remote="klee-blobs" path="vendor/mediatek/kernel_modules" name="android_vendor_mediatek_kernel_modules" revision="c70d386a9c057ea8838f29452d3bde6b2aeb24f0" />
 </manifest>

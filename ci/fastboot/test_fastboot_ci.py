@@ -53,7 +53,8 @@ class FastbootCiTests(unittest.TestCase):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
         missing = fastboot_ci.validate_config(cfg)
         self.assertTrue(any("ready=false" in item for item in missing))
-        self.assertTrue(any("kernel.page_size" in item for item in missing))
+        self.assertTrue(any("kernel.os_version" in item for item in missing))
+        self.assertTrue(any("vendor_boot.header_version" in item for item in missing))
         with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci.subprocess.run") as run:
             root = Path(temporary) / "kernel"
             root.mkdir()

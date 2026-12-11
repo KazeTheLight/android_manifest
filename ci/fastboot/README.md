@@ -5,9 +5,12 @@ the entry point for the full BSP sync. It is intentionally gated:
 
 1. Verify the pinned Repo launcher by full commit and SHA-256.
 2. Init the AOSP kernel manifest at an immutable commit and sync with the
-   pinned superproject plus `local-manifest.xml` in this directory. The local
-   manifest rewrites `klee-blobs` to `KazeTheLight` and pins the klee projects
-   to full SHAs; it does not silently fall back to upstream branches.
+   full pinned overlay in `local-manifest.xml`. The overlay rewrites
+   `klee-blobs` to `KazeTheLight`, extends the untouched AOSP projects to
+   their superproject gitlink SHAs, and pins the klee projects to full SHAs;
+   it does not use runtime superproject resolution or silently fall back to
+   upstream branches. (The first run failed in Repo's explicit-superproject
+   path, so the overlay now carries the pins directly.)
 3. Compare the resolved manifest and every project HEAD against
    `expected-projects.json`. Any missing, extra, moved, or dirty project fails.
 4. Replay `./kernel_device_modules-6.18/build.sh` from the sync root and
