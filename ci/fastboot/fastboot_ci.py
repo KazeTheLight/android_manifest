@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 import zipfile
 
@@ -368,6 +368,59 @@ def sign_image(avbtool, key, image, partition_name, partition_size, algorithm, r
     ], cwd)
 
 
+FIRST_BUILD_ARTIFACT = "kernel-202612120421"
+FIRST_BUILD_RUN_ID = "48878299086"
+
+
+def choose_checkpoint(artifacts):
+    live = [a for a in artifacts if not a.get("expired")]
+
+    def newest(prefix):
+        candidates = [a for a in live if (a.get("name") or "").startswith(prefix)]
+        if not candidates:
+            return None
+        best = max(candidates, key=lambda a: a.get("created_at") or "")
+        return best["name"], str((best.get("workflow_run") or {}).get("id") or "")
+
+    return newest("klee618-dist-") or newest("kernel-") or (FIRST_BUILD_ARTIFACT, FIRST_BUILD_RUN_ID)
+
+
+def list_artifacts(repo, token):
+    artifacts = []
+    for page in range(1, 11):
+        url = f"https://api.github.com/repos/{repo}/actions/artifacts?per_page=100&page={page}"
+        request = Request(url, headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        })
+        with urlopen(request, timeout=60) as response:
+            data = json.loads(response.read())
+        items = data.get("artifacts", [])
+        artifacts.extend(items)
+        if not items or len(artifacts) >= data.get("total_count", 0):
+            break
+    return artifacts
+
+
+def select_checkpoint(root, evidence):
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        raise ValueError("GITHUB_TOKEN is required to select a checkpoint artifact")
+    repo = os.environ.get("GITHUB_REPOSITORY", "KazeTheLight/android_manifest")
+    artifact_name, run_id = choose_checkpoint(list_artifacts(repo, token))
+    write_json(evidence / "checkpoint-choice.json", {
+        "artifact_name": artifact_name,
+        "run_id": run_id,
+        "repo": repo,
+    })
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path, "a", encoding="utf-8") as output:
+            output.write(f"artifact_name={artifact_name}\nrun_id={run_id}\n")
+    print(f"Selected checkpoint artifact {artifact_name} from run {run_id}")
+
+
 def normalize_checkpoint(root, evidence):
     source = root / ".checkpoint"
     if not source.is_dir():
@@ -549,7 +602,7 @@ def diagnostics(root, evidence):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("bootstrap", "gate", "stage", "package", "diagnostics", "normalize-checkpoint"))
+    parser.add_argument("command", choices=("bootstrap", "gate", "stage", "package", "diagnostics", "normalize-checkpoint", "select-checkpoint"))
     args = parser.parse_args()
     root = Path(os.environ["KERNEL_ROOT"])
     evidence = Path(os.environ["EVIDENCE_DIR"])
@@ -561,6 +614,7 @@ def main():
         "package": package,
         "diagnostics": diagnostics,
         "normalize-checkpoint": normalize_checkpoint,
+        "select-checkpoint": select_checkpoint,
     }
     try:
         actions[args.command](root, evidence)

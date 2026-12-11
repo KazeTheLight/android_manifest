@@ -118,6 +118,45 @@ class FastbootCiTests(unittest.TestCase):
             restored = root / "out" / "dist" / "kernel_device_modules-6.18" / "mgk_64_k66_kernel_aarch64.user" / "Image.lz4"
             self.assertTrue(restored.is_file())
 
+    def test_choose_checkpoint_prefers_newest_build(self):
+        def artifact(name, created, run_id, expired=False):
+            return {"name": name, "created_at": created, "expired": expired, "workflow_run": {"id": run_id}}
+
+        artifacts = [
+            artifact("kernel-202612120421", "2026-12-11T21:21:14Z", 48878299086),
+            artifact("klee618-dist-111-1", "2026-12-12T00:00:00Z", 111),
+            artifact("klee618-dist-222-1", "2026-12-13T00:00:00Z", 222),
+            artifact("klee618-dist-333-1", "2026-12-14T00:00:00Z", 333, expired=True),
+        ]
+        self.assertEqual(fastboot_ci.choose_checkpoint(artifacts), ("klee618-dist-222-1", "222"))
+        self.assertEqual(fastboot_ci.choose_checkpoint(artifacts[:1]), ("kernel-202612120421", "48878299086"))
+        self.assertEqual(
+            fastboot_ci.choose_checkpoint([]),
+            (fastboot_ci.FIRST_BUILD_ARTIFACT, fastboot_ci.FIRST_BUILD_RUN_ID),
+        )
+
+    def test_list_artifacts_paginates(self):
+        class FakeResponse:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self):
+                return json.dumps(self.payload).encode()
+
+        pages = [
+            FakeResponse({"total_count": 2, "artifacts": [{"name": "a"}]}),
+            FakeResponse({"total_count": 2, "artifacts": [{"name": "b"}]}),
+        ]
+        with mock.patch("fastboot_ci.urlopen", side_effect=pages):
+            result = fastboot_ci.list_artifacts("KazeTheLight/android_manifest", "token")
+        self.assertEqual([a["name"] for a in result], ["a", "b"])
+
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
         paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["dtbo"]["template_file"]]

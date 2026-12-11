@@ -38,12 +38,13 @@ The workflow is split into two jobs:
   from a previous run given by `build_run_id`/`build_artifact`),
   normalizes it into `out/dist`, re-stages, packages, and signs. Packaging
   changes therefore do not require a rebuild: dispatch the workflow with
-  `mode=package_only`, `build_run_id=<run id>`, and optionally
-  `build_artifact=<exact artifact name>` (empty means the newest
-  `klee618-dist-<build_run_id>-*`). An existing dist artifact from another
-  workflow shape can seed packaging the same way by passing its exact
-  name. Re-running only the failed `package` job also reuses the same
-  run's checkpoint.
+  `mode=package_only` and no other inputs to auto-select the newest
+  `klee618-dist-*` artifact (falling back to the newest `kernel-*` zip
+  artifact, ultimately the first build `kernel-202612120421`), or pass
+  `build_run_id`/`build_artifact` to pin a specific checkpoint (empty
+  artifact name with a run id means the newest `klee618-dist-<run id>-*`).
+  Re-running only the failed `package` job also reuses the same run's
+  checkpoint.
 
 ## Template inputs still required
 

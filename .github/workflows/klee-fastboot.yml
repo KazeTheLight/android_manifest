@@ -126,17 +126,24 @@ jobs:
           name: klee618-dist-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.KERNEL_ROOT }}/.checkpoint
 
+      - name: Select newest checkpoint artifact
+        id: checkpoint
+        if: ${{ inputs.mode == 'package_only' && inputs.build_artifact == '' && inputs.build_run_id == '' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 ci/fastboot/fastboot_ci.py select-checkpoint
+
       - name: Restore checkpoint by exact artifact name
-        if: ${{ inputs.mode == 'package_only' && inputs.build_artifact != '' }}
+        if: ${{ inputs.mode == 'package_only' && (inputs.build_artifact != '' || steps.checkpoint.outputs.artifact_name != '') }}
         uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
-          name: ${{ inputs.build_artifact }}
-          run-id: ${{ inputs.build_run_id }}
+          name: ${{ inputs.build_artifact || steps.checkpoint.outputs.artifact_name }}
+          run-id: ${{ inputs.build_run_id || steps.checkpoint.outputs.run_id }}
           path: ${{ env.KERNEL_ROOT }}/.checkpoint
           github-token: ${{ github.token }}
 
       - name: Restore checkpoint by run id pattern
-        if: ${{ inputs.mode == 'package_only' && inputs.build_artifact == '' }}
+        if: ${{ inputs.mode == 'package_only' && inputs.build_artifact == '' && inputs.build_run_id != '' }}
         uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
         with:
           pattern: klee618-dist-${{ inputs.build_run_id }}-*
