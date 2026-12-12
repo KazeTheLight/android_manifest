@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -432,18 +433,50 @@ def module_candidates(root, stage_report):
     return candidates
 
 
-def rebuild_platform_fragment(skeleton_path, candidates, out_path, root):
-    entries = parse_cpio(lz4_legacy_decompress(Path(skeleton_path).read_bytes()))
-    needed = sorted({Path(entry["name"]).name for entry in entries if entry["name"].endswith(".ko")})
-    replacements = {}
+def _module_vermagic(path):
+    match = re.search(rb"vermagic=([^\x00]+)", Path(path).read_bytes())
+    return match.group(1).decode("utf-8", "replace") if match else None
+
+
+def resolve_module_files(needed, candidates, kernel_dir=None):
+    votes = {}
+    for base in needed:
+        paths = candidates.get(base, [])
+        if len(paths) == 1:
+            vermagic = _module_vermagic(paths[0])
+            if vermagic:
+                votes[vermagic] = votes.get(vermagic, 0) + 1
+    expected = max(votes, key=votes.get) if votes else None
+    resolved = {}
     for base in needed:
         paths = candidates.get(base, [])
         if not paths:
             raise ValueError(f"dist is missing vendor module {base}")
-        digests = {digest(path) for path in paths}
-        if len(digests) > 1:
-            raise ValueError(f"ambiguous dist module {base}: multiple differing files")
-        replacements[base] = paths[0].read_bytes()
+        if len({digest(path) for path in paths}) == 1:
+            resolved[base] = paths[0]
+            continue
+        pool = paths
+        if expected:
+            matched = [path for path in pool if _module_vermagic(path) == expected]
+            if matched:
+                pool = matched
+        if len({digest(path) for path in pool}) == 1:
+            resolved[base] = pool[0]
+            continue
+        if kernel_dir is not None:
+            under = [path for path in pool if str(path).startswith(str(kernel_dir))]
+            if under and len({digest(path) for path in under}) == 1:
+                resolved[base] = under[0]
+                continue
+        raise ValueError(f"ambiguous dist module {base}: multiple differing files")
+    return resolved
+
+
+def rebuild_platform_fragment(skeleton_path, candidates, out_path, root, kernel_dir=None):
+    entries = parse_cpio(lz4_legacy_decompress(Path(skeleton_path).read_bytes()))
+    needed = sorted({Path(entry["name"]).name for entry in entries if entry["name"].endswith(".ko")})
+    resolved = resolve_module_files(needed, candidates, kernel_dir=kernel_dir)
+    replacements = {base: path.read_bytes() for base, path in resolved.items()}
     replace_cpio_modules(entries, replacements)
     rebuilt = build_cpio(entries)
     lz4 = find_lz4(root)
@@ -687,6 +720,7 @@ def package(root, evidence, config_path=None):
             module_candidates(root, stage_report),
             out / "platform_rebuilt.cpio.lz4",
             root,
+            kernel_dir=kernel.parent,
         )
     for entry in cfg["vendor_boot"]["ramdisk_table"]:
         frag_type = ramdisk_types.get(entry.get("type"), str(entry.get("type")))

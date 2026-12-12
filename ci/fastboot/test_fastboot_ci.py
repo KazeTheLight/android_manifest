@@ -211,6 +211,24 @@ class FastbootCiTests(unittest.TestCase):
             self.assertNotIn("--key", command)
             self.assertEqual(command[command.index("--algorithm") + 1], "NONE")
 
+    def test_resolve_module_files_prefers_matching_vermagic(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            good_dir = root / "good"
+            bad_dir = root / "bad"
+            good_dir.mkdir()
+            bad_dir.mkdir()
+            (good_dir / "b.ko").write_bytes(b"B\x00vermagic=6.18-test SMP\x00")
+            (good_dir / "a.ko").write_bytes(b"A-good\x00vermagic=6.18-test SMP\x00")
+            (bad_dir / "a.ko").write_bytes(b"A-bad\x00vermagic=6.6-old SMP\x00")
+            candidates = {
+                "a.ko": [bad_dir / "a.ko", good_dir / "a.ko"],
+                "b.ko": [good_dir / "b.ko"],
+            }
+            resolved = fastboot_ci.resolve_module_files(["a.ko", "b.ko"], candidates)
+            self.assertEqual(resolved["a.ko"], good_dir / "a.ko")
+            self.assertEqual(resolved["b.ko"], good_dir / "b.ko")
+
     def test_stage_inventories_and_redacts_private_keys(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
