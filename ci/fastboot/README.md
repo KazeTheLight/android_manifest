@@ -63,7 +63,10 @@ is produced: klee `dtbo` is verified by the LK MediaTek cert chain and
 must remain stock. The template ramdisk fragments are skeletons taken
 from the known-good recovery package: at packaging time the platform
 fragment is unpacked, its `lib/modules/*.ko` are replaced from
-`out/dist`, and it is recompressed as legacy LZ4 with the prebuilt
+`out/dist` (duplicate basenames across the dist build/install trees are
+resolved by vermagic, then install-tree preference; modules are
+`--strip-debug`ped because dist carries unstripped build outputs), and
+it is recompressed as legacy LZ4 with the prebuilt
 `lz4` from the synced tree (`prebuilts/kernel-build-tools/.../bin/lz4`,
 the same path LineageOS passes as `LZ4=`) or the CI runner's `lz4`;
 the recovery fragment and generic ramdisk are used as-is. AVB signing now uses the pinned AOSP

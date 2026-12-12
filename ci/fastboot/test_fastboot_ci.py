@@ -229,6 +229,20 @@ class FastbootCiTests(unittest.TestCase):
             self.assertEqual(resolved["a.ko"], good_dir / "a.ko")
             self.assertEqual(resolved["b.ko"], good_dir / "b.ko")
 
+    def test_resolve_module_files_prefers_install_tree(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            build_tree = root / "mgk_64_k66.user" / "drivers"
+            customer = root / "mgk_64_k66_customer_modules_install.user"
+            build_tree.mkdir(parents=True)
+            customer.mkdir(parents=True)
+            payload = b"M\x00vermagic=6.18-test SMP\x00"
+            (build_tree / "m.ko").write_bytes(payload + b"build")
+            (customer / "m.ko").write_bytes(payload + b"customer")
+            candidates = {"m.ko": [customer / "m.ko", build_tree / "m.ko"]}
+            resolved = fastboot_ci.resolve_module_files(["m.ko"], candidates)
+            self.assertEqual(resolved["m.ko"], build_tree / "m.ko")
+
     def test_stage_inventories_and_redacts_private_keys(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

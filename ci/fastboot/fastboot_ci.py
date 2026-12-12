@@ -438,6 +438,25 @@ def _module_vermagic(path):
     return match.group(1).decode("utf-8", "replace") if match else None
 
 
+def _module_tier(path):
+    text = str(path)
+    if "mgk_64_k66_kernel_aarch64" in text:
+        return 0
+    if "mgk_64_k66.user/" in text or "mgk_64_k66.user\\" in text:
+        return 1
+    if "customer_modules_install" in text:
+        return 2
+    return 3
+
+
+def find_strip(root):
+    for name in ("aarch64-linux-gnu-strip", "llvm-strip", "strip"):
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    return None
+
+
 def resolve_module_files(needed, candidates, kernel_dir=None):
     votes = {}
     for base in needed:
@@ -463,6 +482,11 @@ def resolve_module_files(needed, candidates, kernel_dir=None):
         if len({digest(path) for path in pool}) == 1:
             resolved[base] = pool[0]
             continue
+        best_tier = min(_module_tier(path) for path in pool)
+        tiered = [path for path in pool if _module_tier(path) == best_tier]
+        if len({digest(path) for path in tiered}) == 1:
+            resolved[base] = tiered[0]
+            continue
         if kernel_dir is not None:
             under = [path for path in pool if str(path).startswith(str(kernel_dir))]
             if under and len({digest(path) for path in under}) == 1:
@@ -476,7 +500,18 @@ def rebuild_platform_fragment(skeleton_path, candidates, out_path, root, kernel_
     entries = parse_cpio(lz4_legacy_decompress(Path(skeleton_path).read_bytes()))
     needed = sorted({Path(entry["name"]).name for entry in entries if entry["name"].endswith(".ko")})
     resolved = resolve_module_files(needed, candidates, kernel_dir=kernel_dir)
-    replacements = {base: path.read_bytes() for base, path in resolved.items()}
+    strip = find_strip(root)
+    strip_dir = out_path.parent / "strip-tmp"
+    strip_dir.mkdir(parents=True, exist_ok=True)
+    replacements = {}
+    for base, path in resolved.items():
+        if strip is None:
+            replacements[base] = Path(path).read_bytes()
+            continue
+        staged = strip_dir / base
+        staged.write_bytes(Path(path).read_bytes())
+        _run([str(strip), "--strip-debug", str(staged)], root)
+        replacements[base] = staged.read_bytes()
     replace_cpio_modules(entries, replacements)
     rebuilt = build_cpio(entries)
     lz4 = find_lz4(root)
