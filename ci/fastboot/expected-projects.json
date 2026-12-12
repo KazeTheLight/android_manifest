@@ -294,7 +294,7 @@
     {
       "path": "kernel-6.18",
       "name": "android_kernel",
-      "revision": "bd74cee0431370b22407ec275db4c52b41c3038d",
+      "revision": "7115086f6a73a73e36d09980e788808c432b04c1",
       "source": "klee-fork"
     },
     {

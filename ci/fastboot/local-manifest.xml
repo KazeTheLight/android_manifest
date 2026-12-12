@@ -63,7 +63,7 @@
   <extend-project name="platform/external/zlib" path="external/zlib" revision="ba77121a327c13eb7a446cde5997df1453a87355" />
   <extend-project name="platform/external/zopfli" path="external/zopfli" revision="a2eb9ba9578db4a4a0c86234483f13d9cd3ce93b" />
   <extend-project name="platform/external/zstd" path="external/zstd" revision="b000196fb5a7988dd038b4b856ab6be0f91c1f9e" />
-  <project remote="klee-blobs" path="kernel-6.18" name="android_kernel" revision="bd74cee0431370b22407ec275db4c52b41c3038d">
+  <project remote="klee-blobs" path="kernel-6.18" name="android_kernel" revision="7115086f6a73a73e36d09980e788808c432b04c1">
     <linkfile src="bazel/constants.scl" dest="build.config.constants" />
   </project>
   <project remote="klee-blobs" path="kernel_device_modules-6.18" name="android_kernel_device_modules" revision="2936d13137daaa96d9ed8aa8e5f97c2f54e3dbf3">
