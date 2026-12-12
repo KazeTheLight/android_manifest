@@ -59,6 +59,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y ca-certificates device-tree-compiler git gnupg binutils-aarch64-linux-gnu erofs-utils kmod lz4 openssl python3 rsync zip
 
+      - name: Restore Bazel output cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ${{ env.KERNEL_ROOT }}/out
+            !${{ env.KERNEL_ROOT }}/out/dist/**
+          key: klee618-bazel-${{ hashFiles('ci/fastboot/local-manifest.xml', 'ci/fastboot/config.json', '.github/workflows/klee-fastboot.yml') }}
+
       - name: Sync, gate, build, and stage (checkpoint)
         id: build
         env:

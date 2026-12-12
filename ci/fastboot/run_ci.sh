@@ -28,7 +28,7 @@ cp "$control_dir/ci/fastboot/local-manifest.xml" .repo/local_manifests/klee618.x
 
 phase sync
 python3 "$repo_launcher" sync \
-  -c --no-tags --no-clone-bundle -j4 --fail-fast
+  -c --no-tags --no-clone-bundle -j8 --fail-fast
 python3 "$repo_launcher" manifest -r -o "$EVIDENCE_DIR/resolved-manifest.xml"
 
 phase revision-gate
