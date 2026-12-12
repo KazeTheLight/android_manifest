@@ -56,9 +56,9 @@ maintainer-supplied klee BoardConfig. OS version/patch level (17.0.0 /
 2026-11) and the vendor_boot header version (4) were read from stock
 Halcyon images, as were the two vendor ramdisk fragments and the DTB in
 `template/`; the stock `boot.img` carries no ramdisk (the generic ramdisk
-lives in the separate `init_boot` partition, which CI does not produce
-or flash — the device's existing `init_boot` is left untouched), so
-`boot.ramdisk` is null. No `dtbo` image
+lives in the separate `init_boot` partition), so `boot.ramdisk` is null
+and CI packages that generic ramdisk as `init_boot.img` (header v4,
+kernel empty) from `template/generic_ramdisk.cpio.lz4`. No `dtbo` image
 is produced: klee `dtbo` is verified by the LK MediaTek cert chain and
 must remain stock. The template ramdisk fragments are skeletons taken
 from the known-good recovery package: at packaging time the platform
@@ -69,7 +69,10 @@ resolved by vermagic, then install-tree preference; modules are
 it is recompressed as legacy LZ4 with the prebuilt
 `lz4` from the synced tree (`prebuilts/kernel-build-tools/.../bin/lz4`,
 the same path LineageOS passes as `LZ4=`) or the CI runner's `lz4`;
-the recovery fragment is used as-is. AVB signing now uses the pinned AOSP
+the recovery fragment is used as-is. CI also builds an unsigned
+`vendor_dlkm.img` (erofs) from the stripped dist modules named in
+`template/modules.load.vendor_dlkm`, for flashing via fastbootd.
+AVB signing now uses the pinned AOSP
 testkey at packaging time (see below), so no template input remains
 blocking and `ready` is true.
 
@@ -78,14 +81,14 @@ blocking and `ready` is true.
 - vendor_boot header version, board id or bootconfig, and the vendor ramdisk
   fragment table with files under `ci/fastboot/template/`;
 - boot ramdisk file under the template directory (none for this GKI layout);
-- partition sizes for `boot` and `vendor_boot`;
+- partition sizes for `boot`, `vendor_boot`, and `init_boot`;
 - AVB mode `signed` with `source: aosp-testkey`: `avbtool.py` and the AOSP
   test key are downloaded at packaging time from a pinned `external/avb`
   commit, SHA-256-verified, and `boot` gets a standalone hash footer
   (`SHA256_RSA4096`). This matches how the stock Halcyon `boot.img`
   is signed (its vbmeta public key is the AOSP test key). Like the stock
   Halcyon images, only `boot` gets the RSA4096 signature; `vendor_boot`
-  gets a hash-only `NONE` footer (rollback location 0).
+  and `init_boot` get hash-only `NONE` footers (rollback location 0).
   Testkey-signed images are for unlocked/test setups
   only; a real signing key must never be committed to this public repo.
 

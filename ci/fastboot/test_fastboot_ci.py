@@ -159,11 +159,25 @@ class FastbootCiTests(unittest.TestCase):
 
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
-        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"]]
+        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["init_boot"]["ramdisk"], cfg["vendor_dlkm"]["modules_load"]]
         paths += [entry["path"] for entry in cfg["vendor_boot"]["ramdisk_table"]]
         for rel in paths:
             path = fastboot_ci._template_file(cfg, rel)
             self.assertTrue(path.is_file() and path.stat().st_size > 0, rel)
+
+    def test_make_init_boot_uses_ramdisk_only(self):
+        cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci._run") as run:
+            out = Path(temporary) / "out"
+            out.mkdir()
+            result = fastboot_ci.make_init_boot(
+                cfg, fastboot_ci.HERE / cfg["template_dir"], Path("mkbootimg.py"), out, Path(temporary)
+            )
+            command = run.call_args[0][0]
+            self.assertEqual(result, out / "init_boot.img")
+            self.assertIn("--ramdisk", command)
+            self.assertNotIn("--kernel", command)
+            self.assertEqual(command[command.index("-o") + 1], str(out / "init_boot.img"))
 
     def test_cpio_rebuild_replaces_modules(self):
         def entry(name, payload, mode=0o100644):
@@ -228,6 +242,23 @@ class FastbootCiTests(unittest.TestCase):
             candidates = {"m.ko": [customer / "m.ko", build_tree / "m.ko"]}
             resolved = fastboot_ci.resolve_module_files(["m.ko"], candidates)
             self.assertEqual(resolved["m.ko"], customer / "m.ko")
+
+    def test_stage_vendor_dlkm_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            src = root / "src"
+            src.mkdir()
+            (src / "a.ko").write_bytes(b"module-a")
+            (src / "b.ko").write_bytes(b"module-b")
+            staging = root / "staging"
+            fastboot_ci.stage_vendor_dlkm_files(
+                ["b.ko", "a.ko"], {"a.ko": src / "a.ko", "b.ko": src / "b.ko"}, staging, root
+            )
+            self.assertEqual((staging / "lib/modules/a.ko").read_bytes(), b"module-a")
+            self.assertEqual((staging / "lib/modules/b.ko").read_bytes(), b"module-b")
+            self.assertEqual(
+                (staging / "etc/modules.load.vendor_dlkm").read_text().splitlines(), ["b.ko", "a.ko"]
+            )
 
     def test_stage_inventories_and_redacts_private_keys(self):
         with tempfile.TemporaryDirectory() as temporary:

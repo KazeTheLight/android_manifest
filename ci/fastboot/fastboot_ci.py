@@ -262,10 +262,18 @@ def validate_config(cfg):
     vendor_dtb = _get(cfg, "vendor_boot", "dtb")
     if vendor_dtb and not _template_file(cfg, vendor_dtb).exists():
         missing.append("vendor_boot.dtb template file")
-    for key in ("boot", "vendor_boot"):
+    for key in ("boot", "vendor_boot", "init_boot"):
         value = _get(cfg, "partition_sizes", key)
         if not isinstance(value, int) or value <= 0:
             missing.append(f"partition_sizes.{key}")
+    if _get(cfg, "init_boot", "header_version") != 4:
+        missing.append("init_boot.header_version must be 4")
+    init_ramdisk = _get(cfg, "init_boot", "ramdisk")
+    if not init_ramdisk or not _template_file(cfg, init_ramdisk).exists():
+        missing.append("init_boot.ramdisk template file")
+    dlkm_load = _get(cfg, "vendor_dlkm", "modules_load")
+    if not dlkm_load or not _template_file(cfg, dlkm_load).exists():
+        missing.append("vendor_dlkm.modules_load template file")
     mode = _get(cfg, "avb", "mode")
     if mode not in ("disabled_for_test", "signed"):
         missing.append("avb.mode must be disabled_for_test or signed")
@@ -283,8 +291,9 @@ def validate_config(cfg):
             key_rel = _get(cfg, "avb", "signing", "key_path")
             if not key_rel or not _template_file(cfg, key_rel).exists():
                 missing.append("avb.signing.key_path file (do not commit a real signing key)")
-        for key in ("rollback_index_boot", "rollback_index_vendor_boot",
-                    "rollback_index_location_boot", "rollback_index_location_vendor_boot"):
+        for key in ("rollback_index_boot", "rollback_index_vendor_boot", "rollback_index_init_boot",
+                    "rollback_index_location_boot", "rollback_index_location_vendor_boot",
+                    "rollback_index_location_init_boot"):
             if not isinstance(_get(cfg, "avb", key), int):
                 missing.append(f"avb.{key}")
     return missing
@@ -560,6 +569,45 @@ def fetch_mkbootimg_tools(root):
     return tools_dir / "mkbootimg.py"
 
 
+def find_erofs(root):
+    found = shutil.which("mkfs.erofs")
+    if found:
+        return Path(found)
+    return find_tool(root, "mkfs.erofs")
+
+
+def stage_vendor_dlkm_files(load_names, resolved, staging_dir, root):
+    modules_dir = Path(staging_dir) / "lib" / "modules"
+    etc_dir = Path(staging_dir) / "etc"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+    etc_dir.mkdir(parents=True, exist_ok=True)
+    strip = find_strip(root)
+    for name in load_names:
+        dest = modules_dir / name
+        dest.write_bytes(Path(resolved[name]).read_bytes())
+        if strip is not None:
+            _run([str(strip), "--strip-debug", str(dest)], root)
+    (etc_dir / "modules.load.vendor_dlkm").write_text("\n".join(load_names) + "\n", encoding="utf-8")
+    return staging_dir
+
+
+def make_vendor_dlkm(cfg, template, root, stage_report, out, kernel_dir=None):
+    load_file = template / cfg["vendor_dlkm"]["modules_load"]
+    load_names = [line.strip() for line in load_file.read_text(encoding="utf-8").splitlines() if line.strip()]
+    resolved = resolve_module_files(load_names, module_candidates(root, stage_report), kernel_dir=kernel_dir)
+    staging = out / "vendor_dlkm_root"
+    try:
+        stage_vendor_dlkm_files(load_names, resolved, staging, root)
+        erofs = find_erofs(root)
+        if erofs is None:
+            raise ValueError("mkfs.erofs not found (looked in PATH and kernel-build-tools prebuilts)")
+        target = out / "vendor_dlkm.img"
+        _run([str(erofs), "-zlz4hc", str(target), str(staging)], root)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return target
+
+
 def sign_image(avbtool, key, image, partition_name, partition_size, algorithm, rollback_index, rollback_location, cwd):
     salt = hashlib.sha256(f"klee-fastboot-{partition_name}".encode()).hexdigest()
     command = [
@@ -670,6 +718,22 @@ def normalize_checkpoint(root, evidence):
     })
 
 
+def make_init_boot(cfg, template, mkbootimg, out, root):
+    kernel_cfg = cfg["kernel"]
+    init_cfg = cfg.get("init_boot", {})
+    command = [
+        sys.executable, str(mkbootimg),
+        "--ramdisk", str(template / init_cfg["ramdisk"]),
+        "--pagesize", str(kernel_cfg["page_size"]),
+        "--os_version", str(kernel_cfg["os_version"]),
+        "--os_patch_level", str(kernel_cfg["os_patch_level"]),
+        "--header_version", str(init_cfg.get("header_version", kernel_cfg["header_version"])),
+        "-o", str(out / "init_boot.img"),
+    ]
+    _run(command, root)
+    return out / "init_boot.img"
+
+
 def package(root, evidence, config_path=None):
     cfg = load_json(config_path or CONFIG_PATH)
     missing = validate_config(cfg)
@@ -753,6 +817,9 @@ def package(root, evidence, config_path=None):
     if rebuilt_platform is not None:
         rebuilt_platform.unlink(missing_ok=True)
 
+    make_init_boot(cfg, template, mkbootimg, out, root)
+    make_vendor_dlkm(cfg, template, root, stage_report, out, kernel_dir=kernel.parent)
+
     avb_cfg = cfg.get("avb", {})
     status = "packaged_test_only_unsigned"
     avb_info = {"mode": avb_cfg.get("mode")}
@@ -768,6 +835,7 @@ def package(root, evidence, config_path=None):
         rollbacks = {
             "boot": (_get(cfg, "avb", "rollback_index_boot"), _get(cfg, "avb", "rollback_index_location_boot")),
             "vendor_boot": (_get(cfg, "avb", "rollback_index_vendor_boot"), _get(cfg, "avb", "rollback_index_location_vendor_boot")),
+            "init_boot": (_get(cfg, "avb", "rollback_index_init_boot"), _get(cfg, "avb", "rollback_index_location_init_boot")),
         }
         for partition, (rollback_index, rollback_location) in rollbacks.items():
             part_algorithm = algorithm if partition == "boot" else "NONE"
@@ -777,18 +845,21 @@ def package(root, evidence, config_path=None):
                        rollback_index, rollback_location, root)
         status = "packaged_aosp_testkey_signed" if key_source == "aosp-testkey" else "packaged_signed"
         avb_info = {"mode": "signed", "boot_algorithm": algorithm,
-                    "vendor_algorithm": "NONE",
+                    "vendor_init_algorithm": "NONE",
+                    "vendor_dlkm": "unsigned_erofs",
                     "source": key_source or "key_path",
                     "avb_revision": AVB_REVISION, "key_sha256": digest(key)}
 
     images = []
-    for name in ("boot.img", "vendor_boot.img"):
+    for name in ("boot.img", "vendor_boot.img", "init_boot.img"):
         path = out / name
         size = path.stat().st_size
         limit = cfg["partition_sizes"][name.removesuffix(".img")]
         if size > limit:
             raise ValueError(f"{name} size {size} exceeds partition size {limit}")
         images.append({"name": name, "bytes": size, "sha256": digest(path)})
+    dlkm_path = out / "vendor_dlkm.img"
+    images.append({"name": "vendor_dlkm.img", "bytes": dlkm_path.stat().st_size, "sha256": digest(dlkm_path)})
     report = {"status": status, "images": images, "avb": avb_info}
     write_json(evidence / "fastboot-report.json", report)
     return report
