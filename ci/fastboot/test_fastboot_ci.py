@@ -259,7 +259,7 @@ class FastbootCiTests(unittest.TestCase):
                 staging,
                 root,
                 protected=["prot.ko"],
-                platform_names=["plat.ko"],
+                boot_load_names=["plat.ko"],
             )
             self.assertEqual((staging / "lib/modules/a.ko").read_bytes(), b"module-a")
             self.assertEqual((staging / "lib/modules/b.ko").read_bytes(), b"module-b")
@@ -278,8 +278,8 @@ class FastbootCiTests(unittest.TestCase):
         rewritten = fastboot_ci.rewrite_modules_dep(text)
         self.assertEqual(
             rewritten,
-            "/vendor_dlkm/lib/modules/a.ko: /vendor_dlkm/lib/modules/b.ko /vendor_dlkm/lib/modules/c.ko\n"
-            "/vendor_dlkm/lib/modules/b.ko:\n",
+            "/vendor/lib/modules/a.ko: /vendor/lib/modules/b.ko /vendor/lib/modules/c.ko\n"
+            "/vendor/lib/modules/b.ko:\n",
         )
 
     def test_stage_inventories_and_redacts_private_keys(self):

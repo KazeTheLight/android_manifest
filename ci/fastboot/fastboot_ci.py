@@ -589,9 +589,9 @@ def _read_dlkm_names(path):
     return names
 
 
-def plan_vendor_dlkm(file_names, load_names, protected=(), platform_names=()):
+def plan_vendor_dlkm(file_names, load_names, protected=(), boot_load_names=()):
     protected_set = {Path(name).name for name in protected}
-    platform_set = {Path(name).name for name in platform_names}
+    boot_load_set = {Path(name).name for name in boot_load_names}
     keep = []
     seen = set()
     for name in file_names:
@@ -605,7 +605,7 @@ def plan_vendor_dlkm(file_names, load_names, protected=(), platform_names=()):
     seen_load = set()
     for name in load_names:
         base = Path(name).name
-        if base in protected_set or base in platform_set or base in seen_load:
+        if base in protected_set or base in boot_load_set or base in seen_load:
             continue
         if base not in keep_set:
             raise ValueError(f"vendor_dlkm modules.load entry has no staged module: {base}")
@@ -614,8 +614,8 @@ def plan_vendor_dlkm(file_names, load_names, protected=(), platform_names=()):
     return keep, load_final
 
 
-def stage_vendor_dlkm_files(file_names, load_names, resolved, staging_dir, root, protected=(), platform_names=()):
-    keep, load_final = plan_vendor_dlkm(file_names, load_names, protected, platform_names)
+def stage_vendor_dlkm_files(file_names, load_names, resolved, staging_dir, root, protected=(), boot_load_names=()):
+    keep, load_final = plan_vendor_dlkm(file_names, load_names, protected, boot_load_names)
     modules_dir = Path(staging_dir) / "lib" / "modules"
     modules_dir.mkdir(parents=True, exist_ok=True)
     strip = find_strip(root)
@@ -636,7 +636,7 @@ def find_depmod(root):
     return find_tool(root, "depmod")
 
 
-def rewrite_modules_dep(text, prefix="/vendor_dlkm/lib/modules/"):
+def rewrite_modules_dep(text, prefix="/vendor/lib/modules/"):
     out = []
     for line in text.splitlines():
         line = line.strip()
@@ -724,21 +724,28 @@ def make_vendor_dlkm(cfg, template, root, stage_report, out, kernel_dir=None):
     file_names = _read_dlkm_names(template / dlkm_cfg["modules_list"])
     load_names = _read_dlkm_names(template / dlkm_cfg["modules_load"])
     protected = _read_dlkm_names(template / dlkm_cfg["protected_modules"])
-    platform_names = set()
+    boot_load_names = set()
     for entry in cfg.get("vendor_boot", {}).get("ramdisk_table", []):
         if entry.get("type") == 1 and entry.get("path"):
             fragment = template / entry["path"]
             if fragment.exists():
                 frag_entries = parse_cpio(lz4_legacy_decompress(fragment.read_bytes()))
-                platform_names = {Path(e["name"]).name for e in frag_entries if e["name"].endswith(".ko")}
+                for frag_entry in frag_entries:
+                    if frag_entry["name"] == "lib/modules/modules.load":
+                        boot_load_names = {
+                            Path(line.strip()).name
+                            for line in frag_entry["payload"].decode("utf-8", "replace").splitlines()
+                            if line.strip() and not line.strip().startswith("#")
+                        }
+                        break
             break
-    keep, _load_final = plan_vendor_dlkm(file_names, load_names, protected, platform_names)
+    keep, _load_final = plan_vendor_dlkm(file_names, load_names, protected, boot_load_names)
     resolved = resolve_module_files(keep, module_candidates(root, stage_report), kernel_dir=kernel_dir)
     staging = out / "vendor_dlkm_root"
     fs_config_path = out / "vendor_dlkm_fs_config"
     fc_path = out / "vendor_dlkm_file_contexts"
     try:
-        stage_vendor_dlkm_files(file_names, load_names, resolved, staging, root, protected, platform_names)
+        stage_vendor_dlkm_files(file_names, load_names, resolved, staging, root, protected, boot_load_names)
         generate_dlkm_depmod(staging, root, resolved[keep[0]])
         erofs = find_erofs(root)
         if erofs is None:

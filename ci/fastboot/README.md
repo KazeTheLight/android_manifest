@@ -75,14 +75,16 @@ stripped dist modules named in `template/modules.vendor_dlkm.txt`
 (stock partition file set, minus protected GKI modules from
 `template/protected_gki_modules.txt`) are staged under
 `lib/modules/` with `lib/modules/modules.load` from
-`template/modules.load.vendor_dlkm` trimmed against the platform
-ramdisk modules, depmod artifacts (`modules.dep` rewritten to
-`/vendor_dlkm/lib/modules/...` paths, `modules.alias`,
+`template/modules.load.vendor_dlkm` (the exact stock load list,
+trimmed against the vendor_boot ramdisk load list), depmod
+artifacts (`modules.dep` rewritten to `/vendor/lib/modules/...`
+paths, `modules.alias`,
 `modules.softdep`) regenerated with `depmod`, and SELinux file
 contexts applied when `mkfs.erofs` supports them; it is flashed
-via fastbootd. The load list is derived from the flat device-tree
-list (minus protected, platform-ramdisk, and not-in-partition
-entries) and every entry is checked against the staged files.
+via fastbootd. The load list is the exact stock
+`lib/modules/modules.load` extracted from the backup stock image,
+every entry is checked against the staged files, and the vendor_boot
+ramdisk load list plus vendor_dlkm load list are disjoint by design.
 AVB signing now uses the pinned AOSP
 testkey at packaging time (see below), so no template input remains
 blocking and `ready` is true.
