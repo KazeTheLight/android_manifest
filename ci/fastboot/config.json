@@ -29,23 +29,16 @@
       {"name": "recovery", "type": 2, "path": "vendor_ramdisk/recovery.cpio.lz4"}
     ]
   },
-  "init_boot": {
-    "header_version": 4,
-    "ramdisk": "generic_ramdisk.cpio.lz4"
-  },
   "partition_sizes": {
     "boot": 67108864,
-    "vendor_boot": 67108864,
-    "init_boot": 8388608
+    "vendor_boot": 67108864
   },
   "avb": {
     "mode": "signed",
     "rollback_index_boot": 0,
     "rollback_index_vendor_boot": 0,
-    "rollback_index_init_boot": 0,
     "rollback_index_location_boot": 3,
     "rollback_index_location_vendor_boot": 0,
-    "rollback_index_location_init_boot": 0,
     "signing": {
       "source": "aosp-testkey",
       "algorithm": "SHA256_RSA4096",

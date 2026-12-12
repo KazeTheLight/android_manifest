@@ -262,15 +262,10 @@ def validate_config(cfg):
     vendor_dtb = _get(cfg, "vendor_boot", "dtb")
     if vendor_dtb and not _template_file(cfg, vendor_dtb).exists():
         missing.append("vendor_boot.dtb template file")
-    for key in ("boot", "vendor_boot", "init_boot"):
+    for key in ("boot", "vendor_boot"):
         value = _get(cfg, "partition_sizes", key)
         if not isinstance(value, int) or value <= 0:
             missing.append(f"partition_sizes.{key}")
-    if _get(cfg, "init_boot", "header_version") != 4:
-        missing.append("init_boot.header_version must be 4")
-    init_ramdisk = _get(cfg, "init_boot", "ramdisk")
-    if not init_ramdisk or not _template_file(cfg, init_ramdisk).exists():
-        missing.append("init_boot.ramdisk template file")
     mode = _get(cfg, "avb", "mode")
     if mode not in ("disabled_for_test", "signed"):
         missing.append("avb.mode must be disabled_for_test or signed")
@@ -288,9 +283,8 @@ def validate_config(cfg):
             key_rel = _get(cfg, "avb", "signing", "key_path")
             if not key_rel or not _template_file(cfg, key_rel).exists():
                 missing.append("avb.signing.key_path file (do not commit a real signing key)")
-        for key in ("rollback_index_boot", "rollback_index_vendor_boot", "rollback_index_init_boot",
-                    "rollback_index_location_boot", "rollback_index_location_vendor_boot",
-                    "rollback_index_location_init_boot"):
+        for key in ("rollback_index_boot", "rollback_index_vendor_boot",
+                    "rollback_index_location_boot", "rollback_index_location_vendor_boot"):
             if not isinstance(_get(cfg, "avb", key), int):
                 missing.append(f"avb.{key}")
     return missing
@@ -676,22 +670,6 @@ def normalize_checkpoint(root, evidence):
     })
 
 
-def make_init_boot(cfg, template, mkbootimg, out, root):
-    kernel_cfg = cfg["kernel"]
-    init_cfg = cfg.get("init_boot", {})
-    command = [
-        sys.executable, str(mkbootimg),
-        "--ramdisk", str(template / init_cfg["ramdisk"]),
-        "--pagesize", str(kernel_cfg["page_size"]),
-        "--os_version", str(kernel_cfg["os_version"]),
-        "--os_patch_level", str(kernel_cfg["os_patch_level"]),
-        "--header_version", str(init_cfg.get("header_version", kernel_cfg["header_version"])),
-        "-o", str(out / "init_boot.img"),
-    ]
-    _run(command, root)
-    return out / "init_boot.img"
-
-
 def package(root, evidence, config_path=None):
     cfg = load_json(config_path or CONFIG_PATH)
     missing = validate_config(cfg)
@@ -775,8 +753,6 @@ def package(root, evidence, config_path=None):
     if rebuilt_platform is not None:
         rebuilt_platform.unlink(missing_ok=True)
 
-    make_init_boot(cfg, template, mkbootimg, out, root)
-
     avb_cfg = cfg.get("avb", {})
     status = "packaged_test_only_unsigned"
     avb_info = {"mode": avb_cfg.get("mode")}
@@ -792,7 +768,6 @@ def package(root, evidence, config_path=None):
         rollbacks = {
             "boot": (_get(cfg, "avb", "rollback_index_boot"), _get(cfg, "avb", "rollback_index_location_boot")),
             "vendor_boot": (_get(cfg, "avb", "rollback_index_vendor_boot"), _get(cfg, "avb", "rollback_index_location_vendor_boot")),
-            "init_boot": (_get(cfg, "avb", "rollback_index_init_boot"), _get(cfg, "avb", "rollback_index_location_init_boot")),
         }
         for partition, (rollback_index, rollback_location) in rollbacks.items():
             part_algorithm = algorithm if partition == "boot" else "NONE"
@@ -802,12 +777,12 @@ def package(root, evidence, config_path=None):
                        rollback_index, rollback_location, root)
         status = "packaged_aosp_testkey_signed" if key_source == "aosp-testkey" else "packaged_signed"
         avb_info = {"mode": "signed", "boot_algorithm": algorithm,
-                    "vendor_init_algorithm": "NONE",
+                    "vendor_algorithm": "NONE",
                     "source": key_source or "key_path",
                     "avb_revision": AVB_REVISION, "key_sha256": digest(key)}
 
     images = []
-    for name in ("boot.img", "vendor_boot.img", "init_boot.img"):
+    for name in ("boot.img", "vendor_boot.img"):
         path = out / name
         size = path.stat().st_size
         limit = cfg["partition_sizes"][name.removesuffix(".img")]

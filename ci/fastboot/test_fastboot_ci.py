@@ -159,25 +159,11 @@ class FastbootCiTests(unittest.TestCase):
 
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
-        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["init_boot"]["ramdisk"]]
+        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"]]
         paths += [entry["path"] for entry in cfg["vendor_boot"]["ramdisk_table"]]
         for rel in paths:
             path = fastboot_ci._template_file(cfg, rel)
             self.assertTrue(path.is_file() and path.stat().st_size > 0, rel)
-
-    def test_make_init_boot_uses_ramdisk_only(self):
-        cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
-        with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci._run") as run:
-            out = Path(temporary) / "out"
-            out.mkdir()
-            result = fastboot_ci.make_init_boot(
-                cfg, fastboot_ci.HERE / cfg["template_dir"], Path("mkbootimg.py"), out, Path(temporary)
-            )
-            command = run.call_args[0][0]
-            self.assertEqual(result, out / "init_boot.img")
-            self.assertIn("--ramdisk", command)
-            self.assertNotIn("--kernel", command)
-            self.assertEqual(command[command.index("-o") + 1], str(out / "init_boot.img"))
 
     def test_cpio_rebuild_replaces_modules(self):
         def entry(name, payload, mode=0o100644):
