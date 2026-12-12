@@ -22,7 +22,7 @@
     "header_version": 4,
     "board_id": null,
     "dtb": "dtb.img",
-    "cmdline": "bootopt=64S3,32N2,64N2 rcupdate.rcu_expedited=1 rcu_nocbs=all rcutree.enable_rcu_lazy log_buf_len=1024K sysctl.kernel.sched_pelt_multiplier=4 cgroup.memory=nokmem cgroup_disable=memory kasan=off bootconfig",
+    "cmdline": "bootopt=64S3,32N2,64N2 rcupdate.rcu_expedited=1 rcu_nocbs=all rcutree.enable_rcu_lazy log_buf_len=1024K sysctl.kernel.sched_pelt_multiplier=4 cgroup.memory=nokmem cgroup_disable=memory kasan=off console=ttyGS0 bootconfig",
     "bootconfig": "bootconfig.txt",
     "ramdisk_table": [
       {"name": "", "type": 1, "path": "vendor_ramdisk/platform.cpio.lz4"},

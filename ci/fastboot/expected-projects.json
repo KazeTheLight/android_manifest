@@ -294,13 +294,13 @@
     {
       "path": "kernel-6.18",
       "name": "android_kernel",
-      "revision": "bd74cee0431370b22407ec275db4c52b41c3038d",
+      "revision": "d03d399c4724550ccd7ebea840b73ea69a44f59a",
       "source": "klee-fork"
     },
     {
       "path": "kernel_device_modules-6.18",
       "name": "android_kernel_device_modules",
-      "revision": "77b45c4e5ed4da0b97f61ffd2fbedec96a430bee",
+      "revision": "2936d13137daaa96d9ed8aa8e5f97c2f54e3dbf3",
       "source": "klee-fork"
     },
     {
