@@ -512,8 +512,10 @@ def rebuild_platform_fragment(skeleton_path, candidates, out_path, root, kernel_
             replacements[base] = Path(path).read_bytes()
             continue
         staged = strip_dir / base
-        staged.write_bytes(Path(path).read_bytes())
-        _run([str(strip), "--strip-debug", str(staged)], root)
+        staged_data = Path(path).read_bytes()
+        staged.write_bytes(staged_data)
+        if staged_data[:4] == b"\x7fELF":
+            _run([str(strip), "--strip-debug", str(staged)], root)
         replacements[base] = staged.read_bytes()
     shutil.rmtree(strip_dir, ignore_errors=True)
     replace_cpio_modules(entries, replacements)
@@ -584,8 +586,9 @@ def stage_vendor_dlkm_files(load_names, resolved, staging_dir, root):
     strip = find_strip(root)
     for name in load_names:
         dest = modules_dir / name
-        dest.write_bytes(Path(resolved[name]).read_bytes())
-        if strip is not None:
+        data = Path(resolved[name]).read_bytes()
+        dest.write_bytes(data)
+        if strip is not None and data[:4] == b"\x7fELF":
             _run([str(strip), "--strip-debug", str(dest)], root)
     (etc_dir / "modules.load.vendor_dlkm").write_text("\n".join(load_names) + "\n", encoding="utf-8")
     return staging_dir
