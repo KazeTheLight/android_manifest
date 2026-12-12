@@ -442,9 +442,9 @@ def _module_tier(path):
     text = str(path)
     if "mgk_64_k66_kernel_aarch64" in text:
         return 0
-    if "mgk_64_k66.user/" in text or "mgk_64_k66.user\\" in text:
-        return 1
     if "customer_modules_install" in text:
+        return 1
+    if "mgk_64_k66.user/" in text or "mgk_64_k66.user\\" in text:
         return 2
     return 3
 
@@ -512,6 +512,7 @@ def rebuild_platform_fragment(skeleton_path, candidates, out_path, root, kernel_
         staged.write_bytes(Path(path).read_bytes())
         _run([str(strip), "--strip-debug", str(staged)], root)
         replacements[base] = staged.read_bytes()
+    shutil.rmtree(strip_dir, ignore_errors=True)
     replace_cpio_modules(entries, replacements)
     rebuilt = build_cpio(entries)
     lz4 = find_lz4(root)
@@ -525,6 +526,7 @@ def rebuild_platform_fragment(skeleton_path, candidates, out_path, root, kernel_
     for entry in entries:
         if entry["name"].endswith(".ko") and check.get(entry["name"]) != entry["payload"]:
             raise ValueError(f"rebuilt fragment verification failed for {entry['name']}")
+    raw_path.unlink(missing_ok=True)
     return out_path
 
 
@@ -770,6 +772,8 @@ def package(root, evidence, config_path=None):
     if cfg["vendor_boot"].get("board_id") is not None:
         vendor_cmd += ["--board_id", str(cfg["vendor_boot"]["board_id"])]
     _run(vendor_cmd, root)
+    if rebuilt_platform is not None:
+        rebuilt_platform.unlink(missing_ok=True)
 
     make_init_boot(cfg, template, mkbootimg, out, root)
 

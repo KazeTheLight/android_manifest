@@ -229,7 +229,7 @@ class FastbootCiTests(unittest.TestCase):
             self.assertEqual(resolved["a.ko"], good_dir / "a.ko")
             self.assertEqual(resolved["b.ko"], good_dir / "b.ko")
 
-    def test_resolve_module_files_prefers_install_tree(self):
+    def test_resolve_module_files_prefers_customer_install_tree(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             build_tree = root / "mgk_64_k66.user" / "drivers"
@@ -241,7 +241,7 @@ class FastbootCiTests(unittest.TestCase):
             (customer / "m.ko").write_bytes(payload + b"customer")
             candidates = {"m.ko": [customer / "m.ko", build_tree / "m.ko"]}
             resolved = fastboot_ci.resolve_module_files(["m.ko"], candidates)
-            self.assertEqual(resolved["m.ko"], build_tree / "m.ko")
+            self.assertEqual(resolved["m.ko"], customer / "m.ko")
 
     def test_stage_inventories_and_redacts_private_keys(self):
         with tempfile.TemporaryDirectory() as temporary:
