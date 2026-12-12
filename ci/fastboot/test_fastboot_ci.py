@@ -159,11 +159,57 @@ class FastbootCiTests(unittest.TestCase):
 
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
-        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["dtbo"]["template_file"]]
+        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["init_boot"]["ramdisk"]]
         paths += [entry["path"] for entry in cfg["vendor_boot"]["ramdisk_table"]]
         for rel in paths:
             path = fastboot_ci._template_file(cfg, rel)
             self.assertTrue(path.is_file() and path.stat().st_size > 0, rel)
+
+    def test_make_init_boot_uses_ramdisk_only(self):
+        cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci._run") as run:
+            out = Path(temporary) / "out"
+            out.mkdir()
+            result = fastboot_ci.make_init_boot(
+                cfg, fastboot_ci.HERE / cfg["template_dir"], Path("mkbootimg.py"), out, Path(temporary)
+            )
+            command = run.call_args[0][0]
+            self.assertEqual(result, out / "init_boot.img")
+            self.assertIn("--ramdisk", command)
+            self.assertNotIn("--kernel", command)
+            self.assertEqual(command[command.index("-o") + 1], str(out / "init_boot.img"))
+
+    def test_cpio_rebuild_replaces_modules(self):
+        def entry(name, payload, mode=0o100644):
+            return {"fields": [0, mode, 0, 0, 1, 0, len(payload), 0, 0, 0, 0, len(name) + 1, 0],
+                    "name": name, "payload": payload}
+
+        entries = [
+            entry("lib/modules/a.ko", b"old-a"),
+            entry("lib/libc.so", b"libc-bytes"),
+            entry("TRAILER!!!", b"", mode=0),
+        ]
+        fastboot_ci.replace_cpio_modules(entries, {"a.ko": b"new-a-longer"})
+        parsed = {e["name"]: e["payload"] for e in fastboot_ci.parse_cpio(fastboot_ci.build_cpio(entries))}
+        self.assertEqual(parsed["lib/modules/a.ko"], b"new-a-longer")
+        self.assertEqual(parsed["lib/libc.so"], b"libc-bytes")
+        self.assertIn("TRAILER!!!", parsed)
+
+    def test_lz4_legacy_decompress_literals(self):
+        import struct as _struct
+
+        raw = b"hello-cpio-world" * 4
+        block = bytes([0xF0, len(raw) - 15]) + raw
+        frame = b"\x02\x21\x4c\x18" + _struct.pack("<I", len(block)) + block + _struct.pack("<I", 0)
+        self.assertEqual(fastboot_ci.lz4_legacy_decompress(frame), raw)
+
+    def test_sign_image_none_omits_key(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci._run") as run:
+            fastboot_ci.sign_image(Path("avbtool.py"), None, Path("vendor_boot.img"),
+                                   "vendor_boot", 67108864, "NONE", 0, 0, Path(temporary))
+            command = run.call_args[0][0]
+            self.assertNotIn("--key", command)
+            self.assertEqual(command[command.index("--algorithm") + 1], "NONE")
 
     def test_stage_inventories_and_redacts_private_keys(self):
         with tempfile.TemporaryDirectory() as temporary:

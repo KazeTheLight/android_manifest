@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import struct
 import subprocess
 import sys
 import time
@@ -184,7 +185,6 @@ def stage(root, evidence):
     files = []
     kernel_candidates = []
     dtb_files = []
-    dtbo_files = []
     ko_count = 0
     for path in sorted(dist.rglob("*")):
         if not path.is_file():
@@ -198,8 +198,6 @@ def stage(root, evidence):
             kernel_candidates.append(rel)
         if path.suffix == ".dtb":
             dtb_files.append(rel)
-        if "dtbo" in path.name.lower():
-            dtbo_files.append(rel)
         if path.suffix == ".ko":
             ko_count += 1
     kernel_candidates.sort(key=lambda p: (0 if p.endswith("Image.lz4") else 1 if p.endswith("Image.gz") else 2, p))
@@ -209,7 +207,6 @@ def stage(root, evidence):
         "ko_count": ko_count,
         "kernel_candidates": kernel_candidates,
         "dtb_files": dtb_files,
-        "dtbo_files": dtbo_files,
         "files": files,
     }
     write_json(evidence / "stage-report.json", report)
@@ -264,16 +261,15 @@ def validate_config(cfg):
     vendor_dtb = _get(cfg, "vendor_boot", "dtb")
     if vendor_dtb and not _template_file(cfg, vendor_dtb).exists():
         missing.append("vendor_boot.dtb template file")
-    for key in ("boot", "vendor_boot", "dtbo"):
+    for key in ("boot", "vendor_boot", "init_boot"):
         value = _get(cfg, "partition_sizes", key)
         if not isinstance(value, int) or value <= 0:
             missing.append(f"partition_sizes.{key}")
-    dtbo_page = _get(cfg, "dtbo", "page_size")
-    if not isinstance(dtbo_page, int) or dtbo_page <= 0:
-        missing.append("dtbo.page_size")
-    dtbo_template = _get(cfg, "dtbo", "template_file")
-    if dtbo_template and not _template_file(cfg, dtbo_template).exists():
-        missing.append("dtbo.template_file")
+    if _get(cfg, "init_boot", "header_version") != 4:
+        missing.append("init_boot.header_version must be 4")
+    init_ramdisk = _get(cfg, "init_boot", "ramdisk")
+    if not init_ramdisk or not _template_file(cfg, init_ramdisk).exists():
+        missing.append("init_boot.ramdisk template file")
     mode = _get(cfg, "avb", "mode")
     if mode not in ("disabled_for_test", "signed"):
         missing.append("avb.mode must be disabled_for_test or signed")
@@ -291,9 +287,9 @@ def validate_config(cfg):
             key_rel = _get(cfg, "avb", "signing", "key_path")
             if not key_rel or not _template_file(cfg, key_rel).exists():
                 missing.append("avb.signing.key_path file (do not commit a real signing key)")
-        for key in ("rollback_index_boot", "rollback_index_vendor_boot", "rollback_index_dtbo",
+        for key in ("rollback_index_boot", "rollback_index_vendor_boot", "rollback_index_init_boot",
                     "rollback_index_location_boot", "rollback_index_location_vendor_boot",
-                    "rollback_index_location_dtbo"):
+                    "rollback_index_location_init_boot"):
             if not isinstance(_get(cfg, "avb", key), int):
                 missing.append(f"avb.{key}")
     return missing
@@ -315,6 +311,153 @@ def find_tool(root, filename):
 
 def _run(command, cwd):
     subprocess.run(command, cwd=cwd, check=True)
+
+
+def _lz4_block_decompress(src):
+    out = bytearray()
+    index = 0
+    size = len(src)
+    while index < size:
+        token = src[index]
+        index += 1
+        literal_len = token >> 4
+        if literal_len == 15:
+            while True:
+                extra = src[index]
+                index += 1
+                literal_len += extra
+                if extra != 255:
+                    break
+        out += src[index:index + literal_len]
+        index += literal_len
+        if index >= size:
+            break
+        offset = src[index] | (src[index + 1] << 8)
+        index += 2
+        match_len = token & 15
+        if match_len == 15:
+            while True:
+                extra = src[index]
+                index += 1
+                match_len += extra
+                if extra != 255:
+                    break
+        match_len += 4
+        start = len(out) - offset
+        if offset >= match_len:
+            out += out[start:start + match_len]
+        else:
+            pattern = bytes(out[start:start + offset])
+            out += (pattern * ((match_len + offset - 1) // offset))[:match_len]
+    return bytes(out)
+
+
+def lz4_legacy_decompress(data):
+    if data[:4] != b"\x02\x21\x4c\x18":
+        raise ValueError("not an LZ4 legacy frame")
+    out = bytearray()
+    offset = 4
+    while offset + 4 <= len(data):
+        block_size = struct.unpack_from("<I", data, offset)[0]
+        offset += 4
+        if block_size == 0:
+            break
+        out += _lz4_block_decompress(data[offset:offset + block_size])
+        offset += block_size
+    return bytes(out)
+
+
+def parse_cpio(data):
+    entries = []
+    offset = 0
+    while offset + 110 <= len(data):
+        if data[offset:offset + 6] != b"070701":
+            raise ValueError("bad cpio newc magic")
+        fields = [int(data[offset + 6 + i * 8:offset + 14 + i * 8], 16) for i in range(13)]
+        filesize, namesize = fields[6], fields[11]
+        cursor = offset + 110
+        name = data[cursor:cursor + namesize - 1].decode("utf-8", "surrogateescape")
+        cursor += namesize
+        cursor = offset + ((cursor - offset + 3) // 4 * 4)
+        payload = data[cursor:cursor + filesize]
+        entries.append({"fields": fields, "name": name, "payload": payload})
+        offset = cursor + ((filesize + 3) // 4 * 4)
+        if name == "TRAILER!!!":
+            break
+    return entries
+
+
+def build_cpio(entries):
+    out = bytearray()
+    for entry in entries:
+        fields = list(entry["fields"])
+        payload = entry["payload"]
+        fields[6] = len(payload)
+        name_bytes = entry["name"].encode("utf-8", "surrogateescape")
+        fields[11] = len(name_bytes) + 1
+        block = b"070701" + "".join(f"{value:08x}" for value in fields).encode() + name_bytes + b"\x00"
+        block += b"\x00" * ((4 - len(block) % 4) % 4)
+        out += block
+        out += payload
+        out += b"\x00" * ((4 - len(payload) % 4) % 4)
+    return bytes(out)
+
+
+def replace_cpio_modules(entries, replacements):
+    replaced = 0
+    for entry in entries:
+        if entry["name"].endswith(".ko"):
+            base = Path(entry["name"]).name
+            if base not in replacements:
+                raise ValueError(f"missing dist module for {entry['name']}")
+            entry["payload"] = replacements[base]
+            replaced += 1
+    return replaced
+
+
+def find_lz4(root):
+    tool = find_tool(root, "lz4")
+    if tool is not None and tool.is_file():
+        return tool
+    on_path = shutil.which("lz4")
+    return Path(on_path) if on_path else None
+
+
+def module_candidates(root, stage_report):
+    candidates = {}
+    for item in stage_report.get("files", []):
+        rel = item["path"]
+        if rel.endswith(".ko"):
+            candidates.setdefault(Path(rel).name, []).append(root / rel)
+    return candidates
+
+
+def rebuild_platform_fragment(skeleton_path, candidates, out_path, root):
+    entries = parse_cpio(lz4_legacy_decompress(Path(skeleton_path).read_bytes()))
+    needed = sorted({Path(entry["name"]).name for entry in entries if entry["name"].endswith(".ko")})
+    replacements = {}
+    for base in needed:
+        paths = candidates.get(base, [])
+        if not paths:
+            raise ValueError(f"dist is missing vendor module {base}")
+        digests = {digest(path) for path in paths}
+        if len(digests) > 1:
+            raise ValueError(f"ambiguous dist module {base}: multiple differing files")
+        replacements[base] = paths[0].read_bytes()
+    replace_cpio_modules(entries, replacements)
+    rebuilt = build_cpio(entries)
+    lz4 = find_lz4(root)
+    if lz4 is None:
+        raise ValueError("lz4 tool not found (looked in kernel-build-tools prebuilts and PATH)")
+    raw_path = out_path.with_suffix(".cpio")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    raw_path.write_bytes(rebuilt)
+    _run([str(lz4), "-l", "-z", "-f", "-q", str(raw_path), str(out_path)], root)
+    check = {entry["name"]: entry["payload"] for entry in parse_cpio(lz4_legacy_decompress(out_path.read_bytes()))}
+    for entry in entries:
+        if entry["name"].endswith(".ko") and check.get(entry["name"]) != entry["payload"]:
+            raise ValueError(f"rebuilt fragment verification failed for {entry['name']}")
+    return out_path
 
 
 def fetch_pinned_file(base_url, remote_path, expected_sha, dest):
@@ -355,17 +498,19 @@ def fetch_mkbootimg_tools(root):
 
 def sign_image(avbtool, key, image, partition_name, partition_size, algorithm, rollback_index, rollback_location, cwd):
     salt = hashlib.sha256(f"klee-fastboot-{partition_name}".encode()).hexdigest()
-    _run([
+    command = [
         sys.executable, str(avbtool), "add_hash_footer",
         "--image", str(image),
         "--partition_size", str(partition_size),
         "--partition_name", partition_name,
-        "--key", str(key),
         "--algorithm", algorithm,
         "--rollback_index", str(rollback_index),
         "--rollback_index_location", str(rollback_location),
         "--salt", salt,
-    ], cwd)
+    ]
+    if algorithm != "NONE":
+        command += ["--key", str(key)]
+    _run(command, cwd)
 
 
 FIRST_BUILD_ARTIFACT = "kernel-202612120421"
@@ -461,6 +606,22 @@ def normalize_checkpoint(root, evidence):
     })
 
 
+def make_init_boot(cfg, template, mkbootimg, out, root):
+    kernel_cfg = cfg["kernel"]
+    init_cfg = cfg.get("init_boot", {})
+    command = [
+        sys.executable, str(mkbootimg),
+        "--ramdisk", str(template / init_cfg["ramdisk"]),
+        "--pagesize", str(kernel_cfg["page_size"]),
+        "--os_version", str(kernel_cfg["os_version"]),
+        "--os_patch_level", str(kernel_cfg["os_patch_level"]),
+        "--header_version", str(init_cfg.get("header_version", kernel_cfg["header_version"])),
+        "-o", str(out / "init_boot.img"),
+    ]
+    _run(command, root)
+    return out / "init_boot.img"
+
+
 def package(root, evidence, config_path=None):
     cfg = load_json(config_path or CONFIG_PATH)
     missing = validate_config(cfg)
@@ -518,12 +679,22 @@ def package(root, evidence, config_path=None):
     if cfg["vendor_boot"].get("cmdline"):
         vendor_cmd += ["--vendor_cmdline", cfg["vendor_boot"]["cmdline"]]
     ramdisk_types = {0: "none", 1: "platform", 2: "recovery", 3: "dlkm"}
+    platform_entry = next((e for e in cfg["vendor_boot"]["ramdisk_table"] if e.get("type") == 1), None)
+    rebuilt_platform = None
+    if platform_entry is not None:
+        rebuilt_platform = rebuild_platform_fragment(
+            template / platform_entry["path"],
+            module_candidates(root, stage_report),
+            out / "platform_rebuilt.cpio.lz4",
+            root,
+        )
     for entry in cfg["vendor_boot"]["ramdisk_table"]:
         frag_type = ramdisk_types.get(entry.get("type"), str(entry.get("type")))
+        fragment = rebuilt_platform if (entry.get("type") == 1 and rebuilt_platform is not None) else template / entry["path"]
         vendor_cmd += [
             "--ramdisk_type", frag_type,
             "--ramdisk_name", entry.get("name") or "",
-            "--vendor_ramdisk_fragment", str(template / entry["path"]),
+            "--vendor_ramdisk_fragment", str(fragment),
         ]
     if cfg["vendor_boot"].get("bootconfig"):
         vendor_cmd += ["--vendor_bootconfig", str(template / cfg["vendor_boot"]["bootconfig"])]
@@ -531,19 +702,7 @@ def package(root, evidence, config_path=None):
         vendor_cmd += ["--board_id", str(cfg["vendor_boot"]["board_id"])]
     _run(vendor_cmd, root)
 
-    dtbo_candidates = [p for p in stage_report["dtbo_files"] if p.endswith("dtbo.img")]
-    if dtbo_candidates:
-        shutil.copyfile(root / dtbo_candidates[0], out / "dtbo.img")
-    elif cfg.get("dtbo", {}).get("template_file"):
-        shutil.copyfile(template / cfg["dtbo"]["template_file"], out / "dtbo.img")
-    elif cfg.get("dtbo", {}).get("overlay_files"):
-        mkdtboimg = find_tool(root, "mkdtboimg.py")
-        if mkdtboimg is None:
-            raise ValueError("mkdtboimg.py not found in synced tree")
-        overlays = [str(template / rel) for rel in cfg["dtbo"]["overlay_files"]]
-        _run([sys.executable, str(mkdtboimg), "create", str(out / "dtbo.img"), "--page_size", str(cfg["dtbo"]["page_size"]), *overlays], root)
-    else:
-        raise ValueError("No dtbo.img in stage output and no dtbo.overlay_files configured")
+    make_init_boot(cfg, template, mkbootimg, out, root)
 
     avb_cfg = cfg.get("avb", {})
     status = "packaged_test_only_unsigned"
@@ -560,19 +719,22 @@ def package(root, evidence, config_path=None):
         rollbacks = {
             "boot": (_get(cfg, "avb", "rollback_index_boot"), _get(cfg, "avb", "rollback_index_location_boot")),
             "vendor_boot": (_get(cfg, "avb", "rollback_index_vendor_boot"), _get(cfg, "avb", "rollback_index_location_vendor_boot")),
-            "dtbo": (_get(cfg, "avb", "rollback_index_dtbo"), _get(cfg, "avb", "rollback_index_location_dtbo")),
+            "init_boot": (_get(cfg, "avb", "rollback_index_init_boot"), _get(cfg, "avb", "rollback_index_location_init_boot")),
         }
         for partition, (rollback_index, rollback_location) in rollbacks.items():
-            sign_image(avbtool, key, out / f"{partition}.img", partition,
-                       cfg["partition_sizes"][partition], algorithm,
+            part_algorithm = algorithm if partition == "boot" else "NONE"
+            part_key = key if partition == "boot" else None
+            sign_image(avbtool, part_key, out / f"{partition}.img", partition,
+                       cfg["partition_sizes"][partition], part_algorithm,
                        rollback_index, rollback_location, root)
         status = "packaged_aosp_testkey_signed" if key_source == "aosp-testkey" else "packaged_signed"
-        avb_info = {"mode": "signed", "algorithm": algorithm,
+        avb_info = {"mode": "signed", "boot_algorithm": algorithm,
+                    "vendor_init_algorithm": "NONE",
                     "source": key_source or "key_path",
                     "avb_revision": AVB_REVISION, "key_sha256": digest(key)}
 
     images = []
-    for name in ("boot.img", "vendor_boot.img", "dtbo.img"):
+    for name in ("boot.img", "vendor_boot.img", "init_boot.img"):
         path = out / name
         size = path.stat().st_size
         limit = cfg["partition_sizes"][name.removesuffix(".img")]
