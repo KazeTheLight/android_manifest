@@ -27,7 +27,7 @@ class FastbootCiTests(unittest.TestCase):
             ["build/kernel", "common", "prebuilts/clang/host/linux-x86", "prebuilts/kernel-build-tools"],
         )
         revisions = {item["path"]: item["revision"] for item in self.lock["projects"]}
-        self.assertEqual(revisions["kernel-6.18"], "d03d399c4724550ccd7ebea840b73ea69a44f59a")
+        self.assertEqual(revisions["kernel-6.18"], "bd74cee0431370b22407ec275db4c52b41c3038d")
         self.assertEqual(revisions["prebuilts/clang/host/linux-x86"], "b089ae46f61ee1e9515dfeeada23b092d0bf8f5a")
 
     def test_exact_resolved_manifest_passes(self):
