@@ -38,7 +38,16 @@
     "modules_load": "modules.load.vendor_dlkm",
     "protected_modules": "protected_gki_modules.txt",
     "uuid": "a1b2c3d4-1234-4678-9abc-def012345678",
-    "timestamp": 1230768000
+    "timestamp": 1230768000,
+    "avb": {
+      "partition_name": "vendor_dlkm",
+      "partition_size": 18780160,
+      "hash_algorithm": "sha256",
+      "salt": "397274defe7847c177a4830919aae2f1a92d6d7a6e822e233d9944ae729dc897",
+      "do_not_generate_fec": true,
+      "os_version": "17",
+      "fingerprint": "POCO/halcyon_klee/klee:17/CP2A.260605.016/eng.buxx:userdebug/release-keys"
+    }
   },
   "partition_sizes": {
     "boot": 67108864,

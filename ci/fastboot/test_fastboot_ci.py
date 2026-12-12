@@ -203,6 +203,25 @@ class FastbootCiTests(unittest.TestCase):
         frame = b"\x02\x21\x4c\x18" + _struct.pack("<I", len(block)) + block + _struct.pack("<I", 0)
         self.assertEqual(fastboot_ci.lz4_legacy_decompress(frame), raw)
 
+    def test_add_vendor_dlkm_avb_footer_command(self):
+        cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
+        with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci._run") as run:
+            image = Path(temporary) / "vendor_dlkm.img"
+            command = fastboot_ci.add_vendor_dlkm_avb_footer(
+                Path("avbtool.py"), image, cfg, Path(temporary)
+            )
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(command[2:4], ["add_hashtree_footer", "--image"])
+        self.assertIn("--do_not_generate_fec", command)
+        self.assertIn("--partition_size", command)
+        self.assertEqual(command[command.index("--partition_size") + 1], "18780160")
+        self.assertIn("--salt", command)
+        self.assertEqual(command[command.index("--salt") + 1], cfg["vendor_dlkm"]["avb"]["salt"])
+        props = [command[i + 1] for i, arg in enumerate(command) if arg == "--prop"]
+        self.assertTrue(any("os_version:17" in prop for prop in props))
+        self.assertTrue(any("POCO/halcyon_klee/klee:17/CP2A.260605.016/eng.buxx:userdebug/release-keys" in prop for prop in props))
+        self.assertEqual(run.call_args_list[1][0][0][2:4], ["verify_image", "--image"])
+
     def test_sign_image_none_omits_key(self):
         with tempfile.TemporaryDirectory() as temporary, mock.patch("fastboot_ci._run") as run:
             fastboot_ci.sign_image(Path("avbtool.py"), None, Path("vendor_boot.img"),

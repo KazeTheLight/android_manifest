@@ -275,6 +275,20 @@ def validate_config(cfg):
         dlkm_file = _get(cfg, "vendor_dlkm", dlkm_key)
         if not dlkm_file or not _template_file(cfg, dlkm_file).exists():
             missing.append(f"vendor_dlkm.{dlkm_key} template file")
+    dlkm_avb = _get(cfg, "vendor_dlkm", "avb") or {}
+    if _get(cfg, "vendor_dlkm", "avb", "partition_name") != "vendor_dlkm":
+        missing.append("vendor_dlkm.avb.partition_name must be vendor_dlkm")
+    if not isinstance(_get(cfg, "vendor_dlkm", "avb", "partition_size"), int):
+        missing.append("vendor_dlkm.avb.partition_size")
+    if _get(cfg, "vendor_dlkm", "avb", "hash_algorithm") != "sha256":
+        missing.append("vendor_dlkm.avb.hash_algorithm must be sha256 (stock Halcyon)")
+    salt = _get(cfg, "vendor_dlkm", "avb", "salt") or ""
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", salt):
+        missing.append("vendor_dlkm.avb.salt must be 64 hex chars (stock Halcyon salt)")
+    if not _get(cfg, "vendor_dlkm", "avb", "fingerprint"):
+        missing.append("vendor_dlkm.avb.fingerprint")
+    if not _get(cfg, "vendor_dlkm", "avb", "os_version"):
+        missing.append("vendor_dlkm.avb.os_version")
     mode = _get(cfg, "avb", "mode")
     if mode not in ("disabled_for_test", "signed"):
         missing.append("avb.mode must be disabled_for_test or signed")
@@ -770,6 +784,38 @@ def make_vendor_dlkm(cfg, template, root, stage_report, out, kernel_dir=None):
     return target
 
 
+def add_vendor_dlkm_avb_footer(avbtool, image, cfg, root):
+    """Append the stock-style AVB hashtree footer to the flattened vendor_dlkm erofs.
+
+    Stock Halcyon vendor_dlkm.img uses a NONE-algorithm vbmeta with a sha256
+    hashtree descriptor (no signing key), and the fstab entry in the vendor
+    ramdisk mounts it with the `avb` flag at first_stage_mount.  Without this
+    footer first-stage verification has nothing to check, which is the leading
+    explanation for the system-boot failure while recovery stays healthy.
+    FEC is explicitly disabled: the pinned avbtool needs an external `fec`
+    binary that is not present in the CI runner, and FEC is not required for
+    hashtree verification or first-stage mount.
+    """
+    avb_cfg = cfg["vendor_dlkm"]["avb"]
+    command = [
+        sys.executable, str(avbtool), "add_hashtree_footer",
+        "--image", str(image),
+        "--partition_name", avb_cfg["partition_name"],
+        "--partition_size", str(avb_cfg["partition_size"]),
+        "--hash_algorithm", avb_cfg["hash_algorithm"],
+        "--salt", avb_cfg["salt"],
+        "--prop", f"com.android.build.vendor_dlkm.os_version:{avb_cfg['os_version']}",
+        "--prop", f"com.android.build.vendor_dlkm.fingerprint:{avb_cfg['fingerprint']}",
+    ]
+    if avb_cfg.get("do_not_generate_fec", True):
+        command.append("--do_not_generate_fec")
+    _run(command, root)
+    # avbtool's verify_image resolves the payload by partition_name next to
+    # the image; the file is already named vendor_dlkm.img in out/.
+    _run([sys.executable, str(avbtool), "verify_image", "--image", str(image)], root)
+    return command
+
+
 def sign_image(avbtool, key, image, partition_name, partition_size, algorithm, rollback_index, rollback_location, cwd):
     salt = hashlib.sha256(f"klee-fastboot-{partition_name}".encode()).hexdigest()
     command = [
@@ -1005,10 +1051,11 @@ def package(root, evidence, config_path=None):
             sign_image(avbtool, part_key, out / f"{partition}.img", partition,
                        cfg["partition_sizes"][partition], part_algorithm,
                        rollback_index, rollback_location, root)
+        add_vendor_dlkm_avb_footer(avbtool, out / "vendor_dlkm.img", cfg, root)
         status = "packaged_aosp_testkey_signed" if key_source == "aosp-testkey" else "packaged_signed"
         avb_info = {"mode": "signed", "boot_algorithm": algorithm,
                     "vendor_init_algorithm": "NONE",
-                    "vendor_dlkm": "unsigned_erofs_flat_depmod",
+                    "vendor_dlkm": "sha256_hashtree_footer_none_no_fec",
                     "source": key_source or "key_path",
                     "avb_revision": AVB_REVISION, "key_sha256": digest(key)}
 
