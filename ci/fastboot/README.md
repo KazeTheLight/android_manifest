@@ -69,9 +69,20 @@ resolved by vermagic, then install-tree preference; modules are
 it is recompressed as legacy LZ4 with the prebuilt
 `lz4` from the synced tree (`prebuilts/kernel-build-tools/.../bin/lz4`,
 the same path LineageOS passes as `LZ4=`) or the CI runner's `lz4`;
-the recovery fragment is used as-is. CI also builds an unsigned
-`vendor_dlkm.img` (erofs) from the stripped dist modules named in
-`template/modules.load.vendor_dlkm`, for flashing via fastbootd.
+the recovery fragment is used as-is. CI also builds an unsigned flat
+`vendor_dlkm.img` (erofs) following the upstream flatten layout: the
+stripped dist modules named in `template/modules.vendor_dlkm.txt`
+(stock partition file set, minus protected GKI modules from
+`template/protected_gki_modules.txt`) are staged under
+`lib/modules/` with `lib/modules/modules.load` from
+`template/modules.load.vendor_dlkm` trimmed against the platform
+ramdisk modules, depmod artifacts (`modules.dep` rewritten to
+`/vendor_dlkm/lib/modules/...` paths, `modules.alias`,
+`modules.softdep`) regenerated with `depmod`, and SELinux file
+contexts applied when `mkfs.erofs` supports them; it is flashed
+via fastbootd. The load list is derived from the flat device-tree
+list (minus protected, platform-ramdisk, and not-in-partition
+entries) and every entry is checked against the staged files.
 AVB signing now uses the pinned AOSP
 testkey at packaging time (see below), so no template input remains
 blocking and `ready` is true.

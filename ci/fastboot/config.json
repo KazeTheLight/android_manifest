@@ -34,7 +34,11 @@
     "ramdisk": "generic_ramdisk.cpio.lz4"
   },
   "vendor_dlkm": {
-    "modules_load": "modules.load.vendor_dlkm"
+    "modules_list": "modules.vendor_dlkm.txt",
+    "modules_load": "modules.load.vendor_dlkm",
+    "protected_modules": "protected_gki_modules.txt",
+    "uuid": "a1b2c3d4-1234-4678-9abc-def012345678",
+    "timestamp": 1230768000
   },
   "partition_sizes": {
     "boot": 67108864,

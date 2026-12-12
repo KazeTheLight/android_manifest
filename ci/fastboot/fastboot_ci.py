@@ -271,9 +271,10 @@ def validate_config(cfg):
     init_ramdisk = _get(cfg, "init_boot", "ramdisk")
     if not init_ramdisk or not _template_file(cfg, init_ramdisk).exists():
         missing.append("init_boot.ramdisk template file")
-    dlkm_load = _get(cfg, "vendor_dlkm", "modules_load")
-    if not dlkm_load or not _template_file(cfg, dlkm_load).exists():
-        missing.append("vendor_dlkm.modules_load template file")
+    for dlkm_key in ("modules_list", "modules_load", "protected_modules"):
+        dlkm_file = _get(cfg, "vendor_dlkm", dlkm_key)
+        if not dlkm_file or not _template_file(cfg, dlkm_file).exists():
+            missing.append(f"vendor_dlkm.{dlkm_key} template file")
     mode = _get(cfg, "avb", "mode")
     if mode not in ("disabled_for_test", "signed"):
         missing.append("avb.mode must be disabled_for_test or signed")
@@ -578,36 +579,187 @@ def find_erofs(root):
     return find_tool(root, "mkfs.erofs")
 
 
-def stage_vendor_dlkm_files(load_names, resolved, staging_dir, root):
-    modules_dir = Path(staging_dir) / "lib" / "modules"
-    etc_dir = Path(staging_dir) / "etc"
-    modules_dir.mkdir(parents=True, exist_ok=True)
-    etc_dir.mkdir(parents=True, exist_ok=True)
-    strip = find_strip(root)
+def _read_dlkm_names(path):
+    names = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        names.append(Path(line).name)
+    return names
+
+
+def plan_vendor_dlkm(file_names, load_names, protected=(), platform_names=()):
+    protected_set = {Path(name).name for name in protected}
+    platform_set = {Path(name).name for name in platform_names}
+    keep = []
+    seen = set()
+    for name in file_names:
+        base = Path(name).name
+        if base in protected_set or base in seen:
+            continue
+        seen.add(base)
+        keep.append(base)
+    keep_set = set(keep)
+    load_final = []
+    seen_load = set()
     for name in load_names:
+        base = Path(name).name
+        if base in protected_set or base in platform_set or base in seen_load:
+            continue
+        if base not in keep_set:
+            raise ValueError(f"vendor_dlkm modules.load entry has no staged module: {base}")
+        seen_load.add(base)
+        load_final.append(base)
+    return keep, load_final
+
+
+def stage_vendor_dlkm_files(file_names, load_names, resolved, staging_dir, root, protected=(), platform_names=()):
+    keep, load_final = plan_vendor_dlkm(file_names, load_names, protected, platform_names)
+    modules_dir = Path(staging_dir) / "lib" / "modules"
+    modules_dir.mkdir(parents=True, exist_ok=True)
+    strip = find_strip(root)
+    for name in keep:
         dest = modules_dir / name
         data = Path(resolved[name]).read_bytes()
         dest.write_bytes(data)
         if strip is not None and data[:4] == b"\x7fELF":
             _run([str(strip), "--strip-debug", str(dest)], root)
-    (etc_dir / "modules.load.vendor_dlkm").write_text("\n".join(load_names) + "\n", encoding="utf-8")
+    (modules_dir / "modules.load").write_text("\n".join(load_final) + "\n", encoding="utf-8")
     return staging_dir
 
 
-def make_vendor_dlkm(cfg, template, root, stage_report, out, kernel_dir=None):
-    load_file = template / cfg["vendor_dlkm"]["modules_load"]
-    load_names = [line.strip() for line in load_file.read_text(encoding="utf-8").splitlines() if line.strip()]
-    resolved = resolve_module_files(load_names, module_candidates(root, stage_report), kernel_dir=kernel_dir)
-    staging = out / "vendor_dlkm_root"
+def find_depmod(root):
+    found = shutil.which("depmod")
+    if found:
+        return Path(found)
+    return find_tool(root, "depmod")
+
+
+def rewrite_modules_dep(text, prefix="/vendor_dlkm/lib/modules/"):
+    out = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or ":" not in line:
+            continue
+        lhs, rhs = line.split(":", 1)
+        lhs_base = Path(lhs.strip()).name
+        rhs_bases = [Path(token).name for token in rhs.split() if token.strip()]
+        rendered = prefix + lhs_base + ":"
+        if rhs_bases:
+            rendered += " " + " ".join(prefix + base for base in rhs_bases)
+        out.append(rendered)
+    return "\n".join(out) + ("\n" if out else "")
+
+
+def generate_dlkm_depmod(staging_dir, root, first_module_path):
+    depmod = find_depmod(root)
+    if depmod is None:
+        raise ValueError("depmod not found (looked in PATH and kernel-build-tools prebuilts; CI installs kmod)")
+    vermagic = _module_vermagic(first_module_path) or ""
+    parts = vermagic.split()
+    kver = parts[0] if parts else None
+    if not kver or not re.fullmatch(r"[A-Za-z0-9._+\-]+", kver):
+        raise ValueError(f"cannot derive kernel version for depmod from vermagic: {vermagic!r}")
+    modules_dir = Path(staging_dir) / "lib" / "modules"
+    dep_root = Path(staging_dir).parent / "vendor_dlkm_depmod"
+    dep_mod_dir = dep_root / "lib" / "modules" / kver
     try:
-        stage_vendor_dlkm_files(load_names, resolved, staging, root)
+        if dep_root.exists():
+            shutil.rmtree(dep_root)
+        dep_mod_dir.mkdir(parents=True)
+        for ko in sorted(modules_dir.glob("*.ko")):
+            link = dep_mod_dir / ko.name
+            try:
+                link.symlink_to(ko)
+            except OSError:
+                shutil.copy2(ko, link)
+        _run([str(depmod), "-b", str(dep_root), kver], root)
+        dep_text = (dep_mod_dir / "modules.dep").read_text(encoding="utf-8", errors="replace")
+        (modules_dir / "modules.dep").write_text(rewrite_modules_dep(dep_text), encoding="utf-8")
+        for alias_name in ("modules.alias", "modules.softdep"):
+            src = dep_mod_dir / alias_name
+            if src.exists():
+                shutil.copy2(src, modules_dir / alias_name)
+            else:
+                (modules_dir / alias_name).write_text("", encoding="utf-8")
+    finally:
+        shutil.rmtree(dep_root, ignore_errors=True)
+    return kver
+
+
+def _dlkm_erofs_configs(staging_dir):
+    staging_dir = Path(staging_dir)
+    fs_lines = ["vendor_dlkm 0 0 0755"]
+    fc_lines = ["/vendor_dlkm u:object_r:vendor_file:s0"]
+    for dirpath, dirnames, filenames in os.walk(staging_dir):
+        dirnames.sort()
+        for dirname in dirnames:
+            rel = (Path(dirpath) / dirname).relative_to(staging_dir).as_posix()
+            fs_lines.append(f"vendor_dlkm/{rel} 0 0 0755")
+            fc_lines.append(f"/vendor_dlkm/{rel.replace('.', chr(92) + '.')} u:object_r:vendor_file:s0")
+        for filename in sorted(filenames):
+            rel = (Path(dirpath) / filename).relative_to(staging_dir).as_posix()
+            fs_lines.append(f"vendor_dlkm/{rel} 0 0 0644")
+            if filename.endswith(".ko"):
+                label = "vendor_kernel_modules"
+            elif rel.startswith("etc/"):
+                label = "vendor_configs_file"
+            else:
+                label = "vendor_file"
+            fc_lines.append(f"/vendor_dlkm/{rel.replace('.', chr(92) + '.')} u:object_r:{label}:s0")
+    return fs_lines, fc_lines
+
+
+def _erofs_flag_supported(erofs, flag):
+    try:
+        result = subprocess.run([str(erofs), "--help"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return flag in (result.stdout + result.stderr)
+
+
+def make_vendor_dlkm(cfg, template, root, stage_report, out, kernel_dir=None):
+    dlkm_cfg = cfg["vendor_dlkm"]
+    file_names = _read_dlkm_names(template / dlkm_cfg["modules_list"])
+    load_names = _read_dlkm_names(template / dlkm_cfg["modules_load"])
+    protected = _read_dlkm_names(template / dlkm_cfg["protected_modules"])
+    platform_names = set()
+    for entry in cfg.get("vendor_boot", {}).get("ramdisk_table", []):
+        if entry.get("type") == 1 and entry.get("path"):
+            fragment = template / entry["path"]
+            if fragment.exists():
+                frag_entries = parse_cpio(lz4_legacy_decompress(fragment.read_bytes()))
+                platform_names = {Path(e["name"]).name for e in frag_entries if e["name"].endswith(".ko")}
+            break
+    keep, _load_final = plan_vendor_dlkm(file_names, load_names, protected, platform_names)
+    resolved = resolve_module_files(keep, module_candidates(root, stage_report), kernel_dir=kernel_dir)
+    staging = out / "vendor_dlkm_root"
+    fs_config_path = out / "vendor_dlkm_fs_config"
+    fc_path = out / "vendor_dlkm_file_contexts"
+    try:
+        stage_vendor_dlkm_files(file_names, load_names, resolved, staging, root, protected, platform_names)
+        generate_dlkm_depmod(staging, root, resolved[keep[0]])
         erofs = find_erofs(root)
         if erofs is None:
             raise ValueError("mkfs.erofs not found (looked in PATH and kernel-build-tools prebuilts)")
+        fs_lines, fc_lines = _dlkm_erofs_configs(staging)
+        fs_config_path.write_text("\n".join(fs_lines) + "\n", encoding="utf-8")
+        fc_path.write_text("\n".join(fc_lines) + "\n", encoding="utf-8")
+        command = [str(erofs), "-zlz4hc", "-T", str(dlkm_cfg.get("timestamp", 1230768000)),
+                   "-U", str(dlkm_cfg.get("uuid", "a1b2c3d4-1234-4678-9abc-def012345678")),
+                   "--mount-point=/vendor_dlkm"]
+        if _erofs_flag_supported(erofs, "--fs-config-file"):
+            command.append(f"--fs-config-file={fs_config_path}")
+        if _erofs_flag_supported(erofs, "--file-contexts"):
+            command.append(f"--file-contexts={fc_path}")
         target = out / "vendor_dlkm.img"
-        _run([str(erofs), "-zlz4hc", str(target), str(staging)], root)
+        command += [str(target), str(staging)]
+        _run(command, root)
     finally:
         shutil.rmtree(staging, ignore_errors=True)
+        fs_config_path.unlink(missing_ok=True)
+        fc_path.unlink(missing_ok=True)
     return target
 
 
@@ -849,7 +1001,7 @@ def package(root, evidence, config_path=None):
         status = "packaged_aosp_testkey_signed" if key_source == "aosp-testkey" else "packaged_signed"
         avb_info = {"mode": "signed", "boot_algorithm": algorithm,
                     "vendor_init_algorithm": "NONE",
-                    "vendor_dlkm": "unsigned_erofs",
+                    "vendor_dlkm": "unsigned_erofs_flat_depmod",
                     "source": key_source or "key_path",
                     "avb_revision": AVB_REVISION, "key_sha256": digest(key)}
 

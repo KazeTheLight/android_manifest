@@ -159,7 +159,7 @@ class FastbootCiTests(unittest.TestCase):
 
     def test_stock_template_files_present(self):
         cfg = fastboot_ci.load_json(fastboot_ci.CONFIG_PATH)
-        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["init_boot"]["ramdisk"], cfg["vendor_dlkm"]["modules_load"]]
+        paths = [cfg["vendor_boot"]["dtb"], cfg["vendor_boot"]["bootconfig"], cfg["init_boot"]["ramdisk"], cfg["vendor_dlkm"]["modules_list"], cfg["vendor_dlkm"]["modules_load"], cfg["vendor_dlkm"]["protected_modules"]]
         paths += [entry["path"] for entry in cfg["vendor_boot"]["ramdisk_table"]]
         for rel in paths:
             path = fastboot_ci._template_file(cfg, rel)
@@ -250,15 +250,37 @@ class FastbootCiTests(unittest.TestCase):
             src.mkdir()
             (src / "a.ko").write_bytes(b"module-a")
             (src / "b.ko").write_bytes(b"module-b")
+            (src / "plat.ko").write_bytes(b"module-plat")
             staging = root / "staging"
             fastboot_ci.stage_vendor_dlkm_files(
-                ["b.ko", "a.ko"], {"a.ko": src / "a.ko", "b.ko": src / "b.ko"}, staging, root
+                ["b.ko", "a.ko", "plat.ko"],
+                ["b.ko", "a.ko", "plat.ko", "prot.ko"],
+                {"a.ko": src / "a.ko", "b.ko": src / "b.ko", "plat.ko": src / "plat.ko"},
+                staging,
+                root,
+                protected=["prot.ko"],
+                platform_names=["plat.ko"],
             )
             self.assertEqual((staging / "lib/modules/a.ko").read_bytes(), b"module-a")
             self.assertEqual((staging / "lib/modules/b.ko").read_bytes(), b"module-b")
+            self.assertEqual((staging / "lib/modules/plat.ko").read_bytes(), b"module-plat")
             self.assertEqual(
-                (staging / "etc/modules.load.vendor_dlkm").read_text().splitlines(), ["b.ko", "a.ko"]
+                (staging / "lib/modules/modules.load").read_text().splitlines(), ["b.ko", "a.ko"]
             )
+            self.assertFalse((staging / "etc/modules.load.vendor_dlkm").exists())
+
+    def test_plan_vendor_dlkm_rejects_dangling_load(self):
+        with self.assertRaises(ValueError):
+            fastboot_ci.plan_vendor_dlkm(["a.ko"], ["a.ko", "missing.ko"])
+
+    def test_rewrite_modules_dep_prefixes_basenames(self):
+        text = "kernel/drivers/x/a.ko: kernel/drivers/x/b.ko extra/c.ko\nkernel/drivers/x/b.ko:\n"
+        rewritten = fastboot_ci.rewrite_modules_dep(text)
+        self.assertEqual(
+            rewritten,
+            "/vendor_dlkm/lib/modules/a.ko: /vendor_dlkm/lib/modules/b.ko /vendor_dlkm/lib/modules/c.ko\n"
+            "/vendor_dlkm/lib/modules/b.ko:\n",
+        )
 
     def test_stage_inventories_and_redacts_private_keys(self):
         with tempfile.TemporaryDirectory() as temporary:
