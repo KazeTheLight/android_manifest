@@ -28,7 +28,9 @@
 # Auto-resume: re-running without CLEAN_WORKSPACE=1 continues an existing
 # synced workspace without re-syncing and without rebuilding completed
 # objects (repo sync and the legacy build are both incremental). Previous
-# out-fastboot images are moved aside before a resume re-package.
+# out-fastboot images are moved aside before a resume re-package. A dirty
+# checkout does not block resume either: pre-existing tracked modifications
+# are stashed (named, recoverable) before the fast-forward update.
 
 set -euo pipefail
 
@@ -96,11 +98,19 @@ if [ -n "${missing}" ] || [ "${INSTALL_DEPS:-1}" = "1" ]; then
 fi
 
 # --- Clone or fast-forward-update the checkout ------------------------------
+# Resume must not die on a dirty checkout: previous sessions leave tracked
+# modifications behind (template experiments, line-ending churn, generated
+# files). Stash them so the fast-forward below can proceed; the stash is
+# kept and named so nothing is silently lost.
 if [ -d "${WORKDIR}/.git" ]; then
   echo "==> Updating existing checkout in ${WORKDIR}"
   cd "${WORKDIR}"
-  [ -z "$(git status --porcelain --untracked-files=no)" ] || \
-    fail "checkout has tracked modifications; refusing to overwrite"
+  if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    stash_name="bsp-klee-c-pure-resume-$(date +%Y%m%d%H%M%S)"
+    git stash push -m "${stash_name}" >/dev/null 2>&1 || \
+      fail "checkout has tracked modifications and git stash failed; resolve manually then re-run"
+    echo "==> Stashed pre-existing checkout changes as '${stash_name}' (recover with: git stash list)"
+  fi
   git fetch origin "${BRANCH}"
   git checkout "${BRANCH}"
   git merge --ff-only "origin/${BRANCH}"
@@ -140,6 +150,8 @@ export GITHUB_RUN_ID="vps-manual"
 export GITHUB_RUN_ATTEMPT="1"
 if [ "${RESUME}" -eq 1 ]; then
   export FASTBOOT_RESUME=1
+  export GITHUB_SHA="$(git -C "${KERNEL_ROOT}/.repo/manifests" rev-parse HEAD)"
+  echo "==> Resume mode: GITHUB_SHA from synced manifests (${GITHUB_SHA})"
   if [ -e "${KERNEL_ROOT}/out-fastboot" ]; then
     mv "${KERNEL_ROOT}/out-fastboot" "${KERNEL_ROOT}/out-fastboot.bak-$(date +%H%M%S)"
     echo "==> Moved previous out-fastboot aside for re-package"
