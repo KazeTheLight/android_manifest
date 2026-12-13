@@ -97,7 +97,11 @@ def fetch_launcher(evidence):
 
 
 def bootstrap(root, evidence):
-    if root.exists():
+    # FASTBOOT_RESUME=1 (VPS script only) reuses an already-synced workspace
+    # so an interrupted build continues without re-syncing or rebuilding
+    # completed objects. Fresh CI runs never set it and keep the strict
+    # new-workspace rule.
+    if root.exists() and os.environ.get("FASTBOOT_RESUME") != "1":
         raise FileExistsError("Kernel workspace must be new; refusing to reuse or delete it")
     snapshot = resources(root)
     write_json(evidence / "runner-before-sync.json", snapshot)
@@ -120,7 +124,7 @@ def bootstrap(root, evidence):
         "workflow_revision": os.environ.get("GITHUB_SHA"),
         "run_url": f"https://github.com/{os.environ.get('GITHUB_REPOSITORY', '')}/actions/runs/{os.environ.get('GITHUB_RUN_ID', '')}",
     })
-    root.mkdir(parents=True)
+    root.mkdir(parents=True, exist_ok=True)
 
 
 def check_resolved(lock, manifest_root):
