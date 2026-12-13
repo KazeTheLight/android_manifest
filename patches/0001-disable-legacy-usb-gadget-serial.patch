@@ -1,0 +1,23 @@
+From 7115086f6a73a73e36d09980e788808c432b04c1 Mon Sep 17 00:00:00 2001
+From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
+Subject: config: disable legacy USB gadget serial, keep configfs console
+
+CONFIG_USB_G_SERIAL registers the legacy composite gadget, which claims
+the whole USB controller at bind time and displaces the configfs
+functions that Android userspace (fastbootd, recovery, adbd) binds.
+The kernel console only needs the configfs serial function, whose
+port is shared with userspace via gserial_alloc_line().
+
+Remove the legacy gadget line; keep CONFIG_U_SERIAL_CONSOLE=y and all
+CONFIG_USB_CONFIGFS_* entries unchanged so fastbootd and recovery keep
+their existing gadget paths.
+
+diff --git a/arch/arm64/configs/gki_defconfig b/arch/arm64/configs/gki_defconfig
+--- a/arch/arm64/configs/gki_defconfig
++++ b/arch/arm64/configs/gki_defconfig
+@@ -899,6 +899,5 @@ CONFIG_USB_CONFIGFS_F_MIDI=y
+ CONFIG_USB_CONFIGFS_F_HID=y
+ CONFIG_USB_CONFIGFS_F_UVC=y
+ CONFIG_ANDROID_USB_CONFIGFS_F_ACC=y
+-CONFIG_USB_G_SERIAL=y
+ CONFIG_U_SERIAL_CONSOLE=y
