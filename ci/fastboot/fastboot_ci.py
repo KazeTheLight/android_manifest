@@ -78,6 +78,11 @@ def resources(root):
 
 
 def fetch_launcher(evidence):
+    path = evidence / "repo"
+    if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == REPO_LAUNCHER_SHA256:
+        # Resume: launcher downloaded by a previous run is still valid.
+        path.chmod(0o755)
+        return
     for attempt in range(3):
         try:
             with urlopen(REPO_LAUNCHER_URL, timeout=60) as response:
@@ -85,8 +90,7 @@ def fetch_launcher(evidence):
             launcher = base64.b64decode(raw, validate=True)
             if hashlib.sha256(launcher).hexdigest() != REPO_LAUNCHER_SHA256:
                 raise ValueError("Repo launcher SHA-256 mismatch")
-            path = evidence / "repo"
-            with path.open("xb") as output:
+            with path.open("wb") as output:
                 output.write(launcher)
             path.chmod(0o755)
             return
