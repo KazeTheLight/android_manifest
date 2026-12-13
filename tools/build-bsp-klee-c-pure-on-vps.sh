@@ -226,6 +226,16 @@ if [ "${step_rc}" -eq 0 ] && [ -f "${KERNEL_ROOT}/out-fastboot/boot.img" ]; then
     for img in "${KERNEL_ROOT}/out-fastboot/"*.img; do
       echo "==> IMAGE MIRROR: ${BASE_URL}/bsp-klee-c-pure/$(basename "${img}")"
     done
+    # One full package for single-download: all images from this same build
+    # plus their checksums, zipped at the docroot.
+    cp "${WORKDIR}/tools/flash-bsp-klee-c-pure.sh" "${WORKDIR}/tools/flash-bsp-klee-c-pure.bat" \
+       "${KERNEL_ROOT}/out-fastboot/" 2>/dev/null || true
+    (cd "${KERNEL_ROOT}/out-fastboot" \
+      && sha256sum boot.img vendor_boot.img init_boot.img vendor_dlkm.img > SHA256SUMS.txt \
+      && zip -q -9 "${DOCROOT}/bsp-klee-c-pure-full.zip" \
+           boot.img vendor_boot.img init_boot.img vendor_dlkm.img SHA256SUMS.txt \
+           flash-bsp-klee-c-pure.sh flash-bsp-klee-c-pure.bat) \
+      && echo "==> FULL PACKAGE: ${BASE_URL}/bsp-klee-c-pure-full.zip"
   fi
   echo "    NOTE: flash boot+vendor_boot(+init_boot/vendor_dlkm) only as a set"
   echo "    from this same build. This script performs no device operations."
