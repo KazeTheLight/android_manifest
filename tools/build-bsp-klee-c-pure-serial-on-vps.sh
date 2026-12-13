@@ -17,6 +17,24 @@
 #   - packaging follows ci/fastboot/run_ci.sh + fastboot_ci.py package
 #     exactly as in CI (boot/vendor_boot/init_boot/vendor_dlkm images)
 #
+# SERIAL AUDIT (binding constraint for this branch, verified 2026-12-13):
+# The pinned kernel (7115086f) enables BOTH the configfs serial function
+# (CONFIG_USB_CONFIGFS_SERIAL=y, already used by Android gadget userspace:
+# fastbootd/recovery/adbd bind functions through configfs) and the legacy
+# composite gadget (CONFIG_USB_G_SERIAL=y) plus its console registration
+# (CONFIG_U_SERIAL_CONSOLE=y, u_serial.c gs_console_init). Both paths call
+# gserial_alloc_line()/gserial_connect() on the SAME port pool, and the
+# legacy gadget claims the whole controller at bind time. Enabling the
+# legacy console path therefore risks displacing the configfs functions
+# that fastbootd and recovery depend on.
+# Requirement for any build from this branch: the kernel console must be
+# attached ONLY to the configfs serial function (line 0), the legacy
+# gadget must stay disabled, and no cmdline/console change may redirect
+# userspace consoles (ttyGS0 for adbd/recovery is userspace-owned).
+# This script does not patch those configs by itself; treat any build
+# whose config enables CONFIG_USB_G_SERIAL=y as NOT meeting the
+# requirement until the configfs-only console path is proven on device.
+#
 # Usage:
 #   bash tools/build-bsp-klee-c-pure-on-vps.sh
 #   INSTALL_DEPS=0 bash tools/build-bsp-klee-c-pure-on-vps.sh   # no sudo hosts
