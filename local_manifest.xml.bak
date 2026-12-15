@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <!-- POCO X8 Pro (klee) Device Manifest for Halcyon 17.0-->
+    <remote name="klee-blobs" fetch="https://github.com/xiaomi-klee-devs" />
+
+    <!-- Device core repos -->
+    <project name="android_device_xiaomi_klee" path="device/xiaomi/klee" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_device_xiaomi_klee-kernel" path="device/xiaomi/klee-kernel" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_device_xiaomi_klee-miuicamera" path="device/xiaomi/klee-miuicamera" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_vendor_xiaomi_klee" path="vendor/xiaomi/klee" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_vendor_xiaomi_klee-miuicamera" path="vendor/xiaomi/klee-miuicamera" remote="klee-blobs" revision="lineage-24.0" />
+
+    <!-- Misc Dependencies -->
+    <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_hardware_mediatek" path="hardware/mediatek" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_device_mediatek_sepolicy_vndr" path="device/mediatek/sepolicy_vndr" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_vendor_private_keys" path="vendor/private/keys" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="packages_halcyon_apps_Dolby" path="packages/halcyon/apps/Dolby" remote="klee-blobs" revision="17.0" />
+</manifest>

@@ -1,19 +1,28 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
-    <!-- POCO X8 Pro (klee) Device Manifest for Halcyon 17.0-->
     <remote name="klee-blobs" fetch="https://github.com/xiaomi-klee-devs" />
-
-    <!-- Device core repos -->
+    <remote name="lmodroid" fetch="https://github.com/LMODroid/" />
+    <remote name="pixelos-app" fetch="https://github.com/PixelOS-AOSP" revision="seventeen" />
+    <remote name="pixelos-lmo" fetch="https://github.com/Akkyhere" revision="17" />
+    <remote name="pixelos-vendor" fetch="https://github.com/PixelOS-AOSP" revision="seventeen" />
+    <remote name="shinkai-app" fetch="https://github.com/ShinkaiProject" revision="heptakaideka" />
+    <remote name="surya-gapps" fetch="https://github.com/xiaomi-surya-devs" />
+    <remote name="surya-github" fetch="https://github.com/" />
+    <project name="android_device_mediatek_sepolicy_vndr" path="device/mediatek/sepolicy_vndr" remote="klee-blobs" revision="lineage-24.0" />
     <project name="android_device_xiaomi_klee" path="device/xiaomi/klee" remote="klee-blobs" revision="lineage-24.0" />
     <project name="android_device_xiaomi_klee-kernel" path="device/xiaomi/klee-kernel" remote="klee-blobs" revision="lineage-24.0" />
     <project name="android_device_xiaomi_klee-miuicamera" path="device/xiaomi/klee-miuicamera" remote="klee-blobs" revision="lineage-24.0" />
+    <project path="frameworks/lmodroid" name="platform_frameworks_lmodroid" remote="lmodroid" />
+    <project name="android_hardware_mediatek" path="hardware/mediatek" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="klee-blobs" revision="lineage-24.0" />
+    <project path="packages/apps/ColumbusService" name="android_packages_apps_ColumbusService" remote="pixelos-app" />
+    <project path="packages/apps/GameSpace" name="platform_packages_apps_GameSpace" remote="lmodroid" />
+    <project path="packages/apps/LMOFreeform" name="pixelos_packages-apps-LMOFreeform" remote="pixelos-lmo" />
+    <project name="xiaomi-surya-devs/packages_apps_ParanoidSense" path="packages/apps/ParanoidSense" remote="surya-github" revision="lineage-24.0" />
+    <project name="packages_halcyon_apps_Dolby" path="packages/halcyon/apps/Dolby" remote="klee-blobs" revision="17.0" />
+    <project path="vendor/custom-preference" name="android_vendor_custom-preference" remote="pixelos-vendor" />
+    <project path="vendor/gapps" name="vendor_gapps" remote="surya-gapps" revision="lineage-24.0" clone-depth="1" />
+    <project name="android_vendor_private_keys" path="vendor/private/keys" remote="klee-blobs" revision="lineage-24.0" />
     <project name="android_vendor_xiaomi_klee" path="vendor/xiaomi/klee" remote="klee-blobs" revision="lineage-24.0" />
     <project name="android_vendor_xiaomi_klee-miuicamera" path="vendor/xiaomi/klee-miuicamera" remote="klee-blobs" revision="lineage-24.0" />
-
-    <!-- Misc Dependencies -->
-    <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="klee-blobs" revision="lineage-24.0" />
-    <project name="android_hardware_mediatek" path="hardware/mediatek" remote="klee-blobs" revision="lineage-24.0" />
-    <project name="android_device_mediatek_sepolicy_vndr" path="device/mediatek/sepolicy_vndr" remote="klee-blobs" revision="lineage-24.0" />
-    <project name="android_vendor_private_keys" path="vendor/private/keys" remote="klee-blobs" revision="lineage-24.0" />
-    <project name="packages_halcyon_apps_Dolby" path="packages/halcyon/apps/Dolby" remote="klee-blobs" revision="17.0" />
 </manifest>
