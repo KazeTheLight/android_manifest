@@ -42,18 +42,53 @@ jobs:
           chmod a+x "$HOME/.bin/repo"
           echo "$HOME/.bin" >> "$GITHUB_PATH"
 
-      - name: Init and sync ACK 6.12 + klee overlay
+      - name: Init ACK 6.12 manifest
         run: |
           mkdir -p "$GITHUB_WORKSPACE/ksrc"
           cd "$GITHUB_WORKSPACE/ksrc"
           repo init -u "$KERNEL_MANIFEST_URL" -b "$KERNEL_MANIFEST_BRANCH" --depth=1 --no-repo-verify
           git clone "https://github.com/${GITHUB_REPOSITORY}.git" -b "$LOCAL_MANIFEST_BRANCH" .repo/local_manifests
+
+      # Checkpoint is only the Repo object store: it never replaces
+      # `repo sync` or the manifest overlay. A miss/failure = full sync.
+      - name: Restore Repo source checkpoint
+        id: repo-cache-restore
+        continue-on-error: true
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ksrc/.repo/project-objects
+            ksrc/.repo/projects
+          key: w612-repo-${{ hashFiles('local_manifest.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            w612-repo-${{ hashFiles('local_manifest.xml') }}-
+            w612-repo-
+
+      - name: Discard partial Repo checkpoint after failed restore
+        if: steps.repo-cache-restore.outcome == 'failure'
+        continue-on-error: true
+        run: rm -rf -- "$GITHUB_WORKSPACE/ksrc/.repo/project-objects" "$GITHUB_WORKSPACE/ksrc/.repo/projects"
+
+      - name: Sync ACK 6.12 + klee overlay
+        id: sync
+        run: |
+          cd "$GITHUB_WORKSPACE/ksrc"
           repo sync --force-sync --no-clone-bundle --no-tags -j4
           ln -sfn common kernel-6.6
           echo "--- common version ---"
           head -n 6 kernel-6.6/Makefile
           echo "--- modules HEAD ---"
           git -C kernel_device_modules-6.6 log -1 --oneline
+
+      - name: Save Repo source checkpoint
+        if: success() && steps.sync.outcome == 'success' && steps.repo-cache-restore.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ksrc/.repo/project-objects
+            ksrc/.repo/projects
+          key: w612-repo-${{ hashFiles('local_manifest.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Apply 6.12 donor compatibility fixes
         run: |
