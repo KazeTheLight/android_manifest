@@ -110,11 +110,11 @@ jobs:
           mkdir -p out
           mkdir -p "$RUNNER_TEMP/bazel-disk-cache" "$RUNNER_TEMP/bazel-repo-cache"
           tools/bazel \
-            --disk_cache="$RUNNER_TEMP/bazel-disk-cache" \
-            --repository_cache="$RUNNER_TEMP/bazel-repo-cache" \
             --output_user_root="$PWD/out/bazel" \
             --host_jvm_args=-Xmx4g \
             build \
+            --disk_cache="$RUNNER_TEMP/bazel-disk-cache" \
+            --repository_cache="$RUNNER_TEMP/bazel-repo-cache" \
             --config=stamp \
             --repo_manifest="$PWD/kernel_device_modules-6.6/fake_manifest.xml" \
             --experimental_writable_outputs \
