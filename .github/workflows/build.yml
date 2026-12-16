@@ -58,6 +58,30 @@ jobs:
       - name: Allow unprivileged user namespaces for Bazel sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
+      - name: Prepare MGK local repos (bzlmod)
+        run: |
+          cd "$GITHUB_WORKSPACE/ksrc"
+          mkdir -p mgk_info mgk_internal mgk_ko
+          printf 'module(name = "mgk_info", version = "0.0.0")\n' > mgk_info/MODULE.bazel
+          printf 'package(default_visibility = ["//visibility:public"])\nfilegroup(name = "all_files", srcs = glob(["*.bzl"]))\n' > mgk_info/BUILD.bazel
+          printf 'DEFCONFIG_OVERLAYS = "klee.config"\n' > mgk_info/dict.bzl
+          printf 'kernel_version = "6.6"\n' > mgk_info/kernel_version.bzl
+          for repo in mgk_internal mgk_ko; do
+            printf 'module(name = "%s", version = "0.0.0")\nbazel_dep(name = "bazel_skylib", version = "1.7.1")\n' "$repo" > "$repo/MODULE.bazel"
+          done
+          printf '%s\n' 'load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")' '' 'bool_flag(' '    name = "mgk_internal",' '    build_setting_default = False,' '    visibility = ["//visibility:public"],' ')' > mgk_internal/BUILD.bazel
+          printf '%s\n' 'load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")' 'load("@bazel_skylib//lib:selects.bzl", "selects")' '' 'bool_flag(' '    name = "msync2_lic",' '    build_setting_default = False,' '    visibility = ["//visibility:public"],' ')' 'config_setting(name = "msync2_lic_set", flag_values = {":msync2_lic": "true"})' > mgk_ko/BUILD.bazel
+          for v in 6.1 6.6 mainline; do
+            printf 'selects.config_setting_group(\n    name = "msync2_lic_%s_set",\n    match_all = [":msync2_lic_set", "@@//build/bazel_mgk_rules:kernel_version_%s"],\n)\n' "$v" "$v" >> mgk_ko/BUILD.bazel
+          done
+          printf 'common --incompatible_disallow_empty_glob=false\n' > kernel_device_modules-6.6/device.bazelrc
+          if [ -L MODULE.bazel ]; then
+            cp --remove-destination "$(readlink MODULE.bazel)" MODULE.bazel.tmp && mv MODULE.bazel.tmp MODULE.bazel
+          fi
+          for repo in mgk_info mgk_internal mgk_ko; do
+            printf '\nbazel_dep(name = "%s", version = "0.0.0")\nlocal_path_override(module_name = "%s", path = "%s")\n' "$repo" "$repo" "$repo" >> MODULE.bazel
+          done
+
       - name: Build customer modules
         id: build
         continue-on-error: true
