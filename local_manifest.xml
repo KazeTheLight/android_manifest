@@ -19,8 +19,10 @@
       * vendor/mediatek/kernel_modules - klee vendor modules, same branch.
     -->
 
+    <!-- The base ACK manifest already defines remote "aosp"; redefining it
+         here fails repo sync with "remote aosp already exists with
+         different attributes". Keep using the inherited remote. -->
     <remote name="klee" fetch="https://github.com/KazeTheLight" />
-    <remote name="aosp" fetch="https://android.googlesource.com/" />
 
     <project remote="klee"
              path="build/bazel_mgk_rules"
