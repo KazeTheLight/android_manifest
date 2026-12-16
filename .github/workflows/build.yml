@@ -107,6 +107,18 @@ jobs:
             --//build/bazel_mgk_rules:kernel_version=6.6 \
             "$BUILD_TARGET" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
+      - name: Assert no DTB/DTBO was produced
+        if: always()
+        run: |
+          cd "$GITHUB_WORKSPACE/ksrc"
+          found=$(find out -type f \( -name '*.dtb' -o -name '*.dtbo' -o -name '*.dtb.img' \) 2>/dev/null | head -n 20 || true)
+          if [ -n "$found" ]; then
+            echo "DTB/DTBO output is forbidden, found:"
+            echo "$found"
+            exit 1
+          fi
+          echo "OK: no DTB/DTBO generated"
+
       - name: Summarize errors
         if: always()
         run: |
