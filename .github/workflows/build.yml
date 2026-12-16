@@ -1,111 +1,117 @@
-name: Build Kernel and Release
+name: Build klee 6.12 modules (recovery scope)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - kernel/bsp-klee-w612-oss
+
+permissions:
+  contents: read
+
+concurrency:
+  group: klee-w612-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   KERNEL_MANIFEST_URL: https://android.googlesource.com/kernel/manifest
-  KERNEL_MANIFEST_BRANCH: common-android15-6.6-2025-09
-  LOCAL_MANIFEST_URL: https://github.com/xiaomi-klee-devs/android_manifest
-  LOCAL_MANIFEST_BRANCH: kernel/bsp-klee-w-oss
+  KERNEL_MANIFEST_BRANCH: common-android16-6.12-2026-12
+  LOCAL_MANIFEST_BRANCH: kernel/bsp-klee-w612-oss
+  BUILD_TARGET: //kernel_device_modules-6.6:mgk_64_k66_customer_modules_install.user
 
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    outputs:
-      date: ${{ steps.setdate.outputs.date }}
-    steps:
-      - name: Generate build date
-        id: setdate
-        run: echo "date=$(TZ=Asia/Jakarta date +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
-
-  build_kernel:
-    name: Build Kernel
-    runs-on: ubuntu-latest
-    needs: prepare
-    env:
-      DATE: ${{ needs.prepare.outputs.date }}
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    defaults:
+      run:
+        shell: bash
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
+      - name: Checkout manifest repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
 
-      - name: Set environment
-        run: echo "ARTIFACT=$GITHUB_WORKSPACE/artifact" >> "$GITHUB_ENV"
-
-      - name: Install tools
+      - name: Install host prerequisites
         run: |
-          mkdir -p ~/.bin
-          curl -s https://storage.googleapis.com/git-repo-downloads/repo > ~/.bin/repo
-          chmod a+x ~/.bin/repo
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ca-certificates device-tree-compiler git python3 rsync
+          mkdir -p "$HOME/.bin"
+          curl -s https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/.bin/repo"
+          chmod a+x "$HOME/.bin/repo"
           echo "$HOME/.bin" >> "$GITHUB_PATH"
-          sudo apt-get update -y
-          sudo apt-get install -y device-tree-compiler python3
 
-      - name: Sync kernel source
+      - name: Init and sync ACK 6.12 + klee overlay
         run: |
+          mkdir -p "$GITHUB_WORKSPACE/ksrc"
+          cd "$GITHUB_WORKSPACE/ksrc"
           repo init -u "$KERNEL_MANIFEST_URL" -b "$KERNEL_MANIFEST_BRANCH" --depth=1 --no-repo-verify
-          git clone "$LOCAL_MANIFEST_URL" -b "$LOCAL_MANIFEST_BRANCH" .repo/local_manifests
-          repo sync --force-sync --no-clone-bundle --no-tags -j"$(nproc --all)"
+          git clone "https://github.com/${GITHUB_REPOSITORY}.git" -b "$LOCAL_MANIFEST_BRANCH" .repo/local_manifests
+          repo sync --force-sync --no-clone-bundle --no-tags -j4
+          ln -sfn common kernel-6.6
+          echo "--- common version ---"
+          head -n 6 kernel-6.6/Makefile
+          echo "--- modules HEAD ---"
+          git -C kernel_device_modules-6.6 log -1 --oneline
 
-      - name: Fix Ubuntu 24.04 sandbox restriction
+      - name: Allow unprivileged user namespaces for Bazel sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
-      - name: Build kernel
+      - name: Build customer modules
+        id: build
+        continue-on-error: true
         run: |
-          mkdir -p "$ARTIFACT"
-          ./kernel_device_modules-6.6/build.sh
-          cd out/dist
-          zip -r9 "kernel-${DATE}.zip" .
-          mv "kernel-${DATE}.zip" "$ARTIFACT"
+          set -o pipefail
+          cd "$GITHUB_WORKSPACE/ksrc"
+          mkdir -p out
+          tools/bazel \
+            --output_user_root="$PWD/out/bazel" \
+            --host_jvm_args=-Xmx4g \
+            build \
+            --config=stamp \
+            --repo_manifest="$PWD/kernel_device_modules-6.6/fake_manifest.xml" \
+            --experimental_writable_outputs \
+            --allow_ddk_unsafe_headers=1 \
+            --user_ddk_unsafe_headers=//kernel_device_modules-6.6:mtk_use_gki_unsafe_headers \
+            --repo_env=KERNEL_VERSION=kernel-6.6 \
+            --repo_env=KERNEL_BUILD_VARIANT=user \
+            --repo_env=DEFCONFIG_OVERLAYS=klee.config \
+            --repo_env=SUPPORT_PLATFORM=mt6899 \
+            --repo_env=TARGET_DEVICE=klee \
+            --jobs=4 --make_jobs=4 --verbose_failures \
+            --//build/bazel_mgk_rules:kernel_version=6.6 \
+            "$BUILD_TARGET" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
-      - name: Upload artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: kernel-${{ env.DATE }}
-          path: ${{ env.ARTIFACT }}/*
-
-  create_release:
-    name: Create Release
-    needs: [prepare, build_kernel]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ needs.prepare.outputs.date }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup git authentication
+      - name: Summarize errors
+        if: always()
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/xiaomi-klee-devs/android_manifest.git"
+          grep -E "error:|ERROR:" "$GITHUB_WORKSPACE/build.log" \
+            | sed -E "s#^.*/ksrc/##" \
+            | sort -u > "$GITHUB_WORKSPACE/errors.txt" || true
+          wc -l "$GITHUB_WORKSPACE/errors.txt" || true
+          head -n 80 "$GITHUB_WORKSPACE/errors.txt" || true
 
-      - name: Create git tag
-        run: |
-          git tag -a "$TAG" -m "Beyond what's right, i want to live with you, ktms."
-          git push origin "$TAG"
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          path: artifact
+          name: klee-w612-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build.log
+            errors.txt
+          if-no-files-found: warn
+          retention-days: 14
 
-      - name: Upload artifacts to release
-        uses: softprops/action-gh-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Upload built modules
+        if: steps.build.outcome == 'success'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          tag_name: ${{ env.TAG }}
-          files: artifact/**
-          body: |
-            Device Target: POCO X8 Pro / REDMI Turbo 5
-            Kernel Manifest: https://github.com/xiaomi-klee-devs/android_manifest.git
-            Kernel Version: 6.6.163
-            Clang Version: - (we're using bazel)
+          name: klee-w612-modules-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ksrc/out/**
+          if-no-files-found: warn
+          retention-days: 7
 
-            ### Changelog:
-            - just read the commits.
+      - name: Report build result
+        if: steps.build.outcome != 'success'
+        run: exit 1

@@ -1,51 +1,44 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
-    <remote name="klee-blobs"
-            fetch="https://github.com/xiaomi-klee-devs" />
+    <!--
+      Overlay on top of the ACK 6.12 manifest
+      (kernel/manifest @ common-android16-6.12-2026-12).
 
-    <!-- Drop the AOSP kernel projects in favour of the Klee forks -->
-    <remove-project name="kernel/build" />
-    <remove-project name="kernel/common" />
+      The base manifest already provides build/kernel, common, prebuilts/*
+      and external/*. This overlay only adds what the klee BSP needs:
 
-    <!-- Kernel build tooling -->
-    <project remote="klee-blobs"
-             path="build/kernel"
-             name="android_build_kernel"
-             revision="bsp-klee-w-oss" >
-        <linkfile src="kleaf/bazel.sh" dest="tools/bazel" />
-        <linkfile src="build_test.sh" dest="build/build_test.sh" />
-        <linkfile src="config.sh" dest="build/config.sh" />
-        <linkfile src="multi-switcher.sh" dest="build/multi-switcher.sh" />
-        <linkfile src="abi" dest="build/abi" />
-        <linkfile src="static_analysis" dest="build/static_analysis" />
-    </project>
+      * build/bazel_mgk_rules - there is no native 6.12 MGK rules branch,
+        so we pin the c-era rules the ACK 6.12 modules bootstrap was
+        validated against. The build job symlinks `kernel-6.6 -> common`
+        because these rules and the modules BUILD files still use the
+        legacy kernel-6.6 path.
+      * build/bazel_common_rules - required by the MGK Kleaf rules, not
+        part of the ACK manifest.
+      * kernel_device_modules-6.6 - klee device modules, w base, patched
+        on branch bsp-klee-w612-oss.
+      * vendor/mediatek/kernel_modules - klee vendor modules, same branch.
+    -->
 
-    <!-- Bazel rules -->
-    <project remote="klee-blobs"
-             name="kernel-build-bazel_mgk_rules"
+    <remote name="klee" fetch="https://github.com/KazeTheLight" />
+    <remote name="aosp" fetch="https://android.googlesource.com/" />
+
+    <project remote="klee"
              path="build/bazel_mgk_rules"
-             revision="bsp-klee-w-oss">
-        <linkfile src="BUILD.bazel" dest="BUILD" />
-        <linkfile src="kleaf/bazel.WORKSPACE" dest="WORKSPACE" />
-    </project>
+             name="kernel-build-bazel_mgk_rules"
+             revision="4ee34fc06fe56a780401c0a5a055063097ed6773" />
 
-    <!-- Kernel sources -->
-    <project remote="klee-blobs"
-             name="android_kernel"
-             path="kernel-6.6"
-             revision="bsp-klee-w-oss">
-        <linkfile src="build.config.constants" dest="build.config.constants" />
-    </project>
+    <project remote="aosp"
+             path="build/bazel_common_rules"
+             name="platform/build/bazel_common_rules"
+             revision="9530bee133971f25758a2e1085755200999ca1bf" />
 
-    <project remote="klee-blobs"
-             name="android_kernel_device_modules"
+    <project remote="klee"
              path="kernel_device_modules-6.6"
-             revision="bsp-klee-w-oss">
-        <linkfile src="build.config.mtk_kernel_device_modules" dest="build.config" />
-    </project>
+             name="android_kernel_device_modules"
+             revision="bsp-klee-w612-oss" />
 
-    <project remote="klee-blobs"
-             name="android_vendor_mediatek_kernel_modules"
+    <project remote="klee"
              path="vendor/mediatek/kernel_modules"
-             revision="bsp-klee-w-oss" />
+             name="android_vendor_mediatek_kernel_modules"
+             revision="bsp-klee-w612-oss" />
 </manifest>
