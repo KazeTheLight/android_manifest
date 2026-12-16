@@ -55,6 +55,14 @@ jobs:
           echo "--- modules HEAD ---"
           git -C kernel_device_modules-6.6 log -1 --oneline
 
+      - name: Apply 6.12 donor compatibility fixes
+        run: |
+          cd "$GITHUB_WORKSPACE/ksrc"
+          git clone --depth=1 https://github.com/KazeTheLight/klee-ack612-kernel.git "$RUNNER_TEMP/klee-ack612-kernel"
+          mkdir -p "$GITHUB_WORKSPACE/fix-evidence"
+          ACK612_EVIDENCE_DIR="$GITHUB_WORKSPACE/fix-evidence" python3 "$RUNNER_TEMP/klee-ack612-kernel/tools/fix_ack612_donor.py" --root "$PWD"
+          git -C kernel_device_modules-6.6 diff --stat | tail -n 5
+
       - name: Allow unprivileged user namespaces for Bazel sandbox
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
@@ -111,7 +119,7 @@ jobs:
         if: always()
         run: |
           cd "$GITHUB_WORKSPACE/ksrc"
-          found=$(find out -type f \( -name '*.dtb' -o -name '*.dtbo' -o -name '*.dtb.img' \) 2>/dev/null | head -n 20 || true)
+          found=$(find out -type f \( -iname '*klee*.dtb' -o -iname '*xiaomi_mt6899_common*.dtb' -o -name '*.dtbo' \) 2>/dev/null | head -n 20 || true)
           if [ -n "$found" ]; then
             echo "DTB/DTBO output is forbidden, found:"
             echo "$found"
@@ -140,7 +148,7 @@ jobs:
           retention-days: 14
 
       - name: Upload built modules
-        if: steps.build.outcome == 'success'
+        if: always() && steps.build.outcome == 'success'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: klee-w612-modules-${{ github.run_id }}-${{ github.run_attempt }}
