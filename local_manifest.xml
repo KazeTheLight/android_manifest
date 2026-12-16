@@ -27,7 +27,7 @@
     <project remote="klee"
              path="build/bazel_mgk_rules"
              name="kernel-build-bazel_mgk_rules"
-             revision="w612-c-era" />
+             revision="w612-c-era2" />
 
     <project remote="aosp"
              path="build/bazel_common_rules"
