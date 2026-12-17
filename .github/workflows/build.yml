@@ -90,6 +90,18 @@ jobs:
             ksrc/.repo/projects
           key: w612-repo-${{ hashFiles('local_manifest.xml') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
+      - name: Patch ACK 6.12 vendor data for MTK sched
+        run: |
+          cd "$GITHUB_WORKSPACE/ksrc"
+          # MTK 6.6 device modules place struct mtk_task / struct mtk_tg in
+          # task_struct::android_vendor_data1. Stock ACK 6.12 reserves only
+          # 6 u64 slots (48 bytes), far smaller than struct mtk_task, so the
+          # build's BUILD_BUG_ON fails (and bypassing it would corrupt tasks).
+          sed -i 's/ANDROID_VENDOR_DATA_ARRAY(1, 6);/ANDROID_VENDOR_DATA_ARRAY(1, 64);/' \
+            common/include/linux/sched.h
+          grep -q 'ANDROID_VENDOR_DATA_ARRAY(1, 64);' common/include/linux/sched.h
+          grep -n 'ANDROID_VENDOR_DATA_ARRAY(1, 64);' common/include/linux/sched.h
+
       - name: Apply 6.12 donor compatibility fixes
         run: |
           cd "$GITHUB_WORKSPACE/ksrc"
