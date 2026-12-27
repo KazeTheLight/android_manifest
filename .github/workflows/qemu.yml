@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: modules, repo: android_manifest, run: '52087388488', art: klee-6.18-2}
+          - {mode: base, repo: android_manifest, run: '52104733329', art: klee-6.18-4}
+          - {mode: modules, repo: android_manifest, run: '52104733329', art: klee-6.18-4}
     name: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4

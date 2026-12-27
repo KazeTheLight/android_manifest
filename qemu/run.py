@@ -7,7 +7,7 @@ W='rd'; shutil.rmtree(W,ignore_errors=True)
 for d in ('bin','dev','proc','sys','tmp','lib'): os.makedirs(f'{W}/{d}')
 shutil.copy('/bin/busybox',W+'/bin/busybox'); subprocess.run(['chroot',W,'/bin/busybox','--install','-s','/bin'],check=True)
 shutil.copy('test',W+'/test'); shutil.copy('init',W+'/init'); os.chmod(W+'/init',0o755)
-K='6.18.65-rethinking'; M=f'{W}/lib/modules/{K}'; os.makedirs(M)
+K=subprocess.run(['modinfo','-F','vermagic',os.path.join(root,L[0][1])],capture_output=True,text=True).stdout.split()[0]; M=f'{W}/lib/modules/{K}'; os.makedirs(M)
 for n,p in L:
     s=os.path.join(root,p)
     if not os.path.exists(s): print('tidak ada',p); continue
