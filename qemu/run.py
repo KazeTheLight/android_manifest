@@ -28,10 +28,12 @@ def boot(log):
             if n!=sz: sz,last=n,time.time()
             if time.time()-last>60 or time.time()-t0>900: q.kill(); q.wait(); return 'MACET'
         return q.returncode
-for k in range(8 if full else 1):
+skip={'log_store','aee_hangdet','scp','cpufreq_sugov_ext','mtk_lpm_dbg_common_v2'} if full else skip
+skip|={n for n in names if dep.get(n,set())&skip}; print('awal dilewati',len(skip),sorted(skip))
+for k in range(5 if full else 1):
     if full:
         open(W+'/order','w').write(''.join(n+'\n' for n in names if n not in skip))
-        if k==0: open(W+'/tolerant','w').close()
+        if False: pass
         elif os.path.exists(W+'/tolerant'): os.remove(W+'/tolerant')
     log=f'log-{mode}-{k}.txt'; rc=boot(log); t=open(log,errors='replace').read()
     seg=re.split(r'@@LOAD (\S+)',t); ld=seg[1::2]; cul={}
@@ -44,7 +46,7 @@ for k in range(8 if full else 1):
     for n,e in cul.items(): print('  BERMASALAH',n); [print('      ',x[:190]) for x in e]
     for x in re.findall(r'@@(?!LOAD |HANG)[^\r\n]*',t)[:90]: print('  '+x[:200])
     if not ld and not end: print(t[-2500:])
-    if not full or (k>0 and end and not cul): break
+    if not full or (end and not cul): break
     skip|=set(cul); skip|={n for n in names if dep.get(n,set())&skip}; print('  dilewati berikutnya',len(skip),sorted(skip),flush=True)
 print('dilewati:',sorted(skip)); t=open(log,errors='replace').read()
 ok='@@END' in t and '@@BINDERFS PASS' in t and '@@ZRAM PASS' in t
