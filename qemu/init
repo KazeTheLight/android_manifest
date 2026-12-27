@@ -1,0 +1,19 @@
+#!/bin/sh
+export PATH=/bin
+mount -t devtmpfs d /dev; mount -t proc p /proc; mount -t sysfs s /sys
+exec >/dev/console 2>&1
+echo 7 > /proc/sys/kernel/printk
+echo "@@BOOT $(uname -r)"
+/test && echo "@@ASHMEM PASS" || echo "@@ASHMEM FAIL"
+mkdir -p /binderfs; mount -t binder b /binderfs && ls /binderfs && echo "@@BINDERFS PASS" || echo "@@BINDERFS FAIL"
+if modprobe zram; then
+  echo 64M > /sys/block/zram0/disksize && dd if=/bin/busybox of=/dev/zram0 bs=4k count=256 2>/dev/null && sync
+  a=$(dd if=/bin/busybox bs=4k count=256 2>/dev/null | md5sum); echo 3 > /proc/sys/vm/drop_caches
+  b=$(dd if=/dev/zram0 bs=4k count=256 2>/dev/null | md5sum)
+  [ "$a" = "$b" ] && echo "@@ZRAM PASS" || echo "@@ZRAM FAIL"
+else echo "@@ZRAM FAIL"; fi
+if [ -f /order ]; then
+  while read m; do echo "@@LOAD $m"; e=$(modprobe $m 2>&1) || echo "@@ERR $m $e"; done < /order
+  sleep 5; echo "@@LOADED $(wc -l < /proc/modules)"
+fi
+echo "@@END"; sync; poweroff -f

@@ -1,0 +1,32 @@
+name: QEMU boot test
+on:
+  push:
+    branches: [ci/qemu-6.18]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {mode: base, run: '52087388488', art: klee-6.18-2}
+          - {mode: modules, run: '52087388488', art: klee-6.18-2}
+          - {mode: control, run: '52044076108', art: klee-6.18-1}
+    name: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm busybox-static kmod cpio binutils gcc unzip >/dev/null
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download ${{ matrix.run }} -R ${{ github.repository }} -n ${{ matrix.art }} -D art && df -h . | tail -1
+      - run: cd qemu && gcc -static -O2 -o test test.c && sudo python3 run.py ../art ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qemu-log-${{ matrix.mode }}
+          path: qemu/log-*.txt
+          retention-days: 14
