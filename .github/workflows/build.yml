@@ -2,8 +2,8 @@ name: Build klee 6.18
 
 on:
   push:
-    branches: [ci/klee-c-oss]
-    paths: [default.xml, .github/workflows/build.yml]
+    branches: [ci/klee-c-oss-rust]
+    paths: [default.xml, .github/workflows/build.yml, 'patches/**']
   workflow_dispatch:
     inputs:
       clean:
@@ -85,6 +85,14 @@ jobs:
         with:
           path: src/.repo
           key: sync-v1-${{ hashFiles('ci/default.xml') }}
+
+      - name: Register the Rust toolchain
+        working-directory: src
+        run: |
+          git -C build/bazel_mgk_rules apply --verbose "$GITHUB_WORKSPACE/ci/patches/mgk-rust.patch"
+          grep -n kleaf_rust_toolchain MODULE.bazel
+          . kernel-6.18/bazel/constants.scl
+          ls -d "prebuilts/rust-toolchain/linux-x86/$RUSTC_VERSION"
 
       # Checkpoint 2: finished Bazel actions, saved even when the build fails.
       - name: Restore Bazel checkpoint
@@ -177,3 +185,12 @@ jobs:
             sources.xml
           retention-days: 14
           if-no-files-found: ignore
+
+      # The defconfig alone proves nothing: unmet dependencies drop options silently.
+      - name: Check Rust and ashmem in the Image
+        working-directory: src
+        run: |
+          img=$(find out/dist -path '*_kernel_aarch64*' -name Image | head -1)
+          kernel-6.18/scripts/extract-ikconfig "$img" > ../ikconfig
+          grep -E 'CONFIG_(RUST|RUSTC_VERSION|ASHMEM|ANDROID_BINDER_IPC|ANDROID_BINDER_IPC_RUST|ANDROID_WRAPFD|CFI|CFI_ICALL_NORMALIZE_INTEGERS|EXTENDED_MODVERSIONS)[= ]' ../ikconfig | tee -a "$GITHUB_STEP_SUMMARY"
+          for o in RUST ASHMEM ANDROID_BINDER_IPC; do grep -qx "CONFIG_$o=y" ../ikconfig; done

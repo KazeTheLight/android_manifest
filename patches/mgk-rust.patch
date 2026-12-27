@@ -1,0 +1,34 @@
+--- a/bzlmod/mgk.MODULE.bazel
++++ b/bzlmod/mgk.MODULE.bazel
+@@ -114,10 +114,31 @@
+ kernel_toolchain_ext = use_extension("//build/kernel/kleaf:kernel_toolchain_ext.bzl", "kernel_toolchain_ext")
+ #use_repo(kernel_toolchain_ext, "kernel_toolchain_info")
+ #use_repo(kernel_toolchain_ext, "kleaf_clang_toolchain")
++kernel_toolchain_ext.declare_toolchain_constants(
++    toolchain_constants = "//kernel-6.18:bazel/constants.scl",
++)
+ use_repo(kernel_toolchain_ext, "kleaf_host_tools")
++use_repo(kernel_toolchain_ext, "kleaf_rust_toolchain")
++
++new_kleaf_local_repository(
++    name = "rules_rust_tinyjson",
++    build_file = "external/bazelbuild-rules_rust/util/process_wrapper/BUILD.tinyjson.bazel",
++    mandatory = False,
++    path = "external/rust/android-crates-io/crates/tinyjson",
++)
++
++internal_deps = use_extension("@rules_rust//rust/private:internal_extensions.bzl", "i")
++
++override_repo(internal_deps, "rules_rust_tinyjson")
++
++rust = use_extension("@rules_rust//rust:extensions.bzl", "rust")
++
++# Keep rules_rust from registering toolchains that it would download.
++rust.toolchain(versions = [])
+ 
+ register_toolchains(
+     "@kleaf_clang_toolchain//:all",
++    "@kleaf_rust_toolchain//:all",
+     "//build/kernel:hermetic_tools_toolchain",
+     "//prebuilts/build-tools:py_exec_tools_toolchain",
+     "//prebuilts/build-tools:py_toolchain_musl",
