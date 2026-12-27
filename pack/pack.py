@@ -1,0 +1,54 @@
+import json,os,subprocess as S,shutil,sys,re,hashlib
+root=sys.argv[1]; J=json.load(open('lists.json')); path=J['path']; sets={k:set(v) for k,v in J['sets'].items()}
+sh=lambda *a,**k:S.run(a,check=True,capture_output=True,text=True,**k).stdout
+nrm=lambda f:os.path.basename(f)[:-3].replace('-','_')
+allm=set().union(*sets.values()); W='w'; shutil.rmtree(W,ignore_errors=True)
+ver=sh('modinfo','-F','vermagic',f"{root}/{path['mediatek_drm']}").split()[0]; print('versi',ver)
+def tree(names,d):
+    os.makedirs(d)
+    for n in names:
+        f=f'{d}/{os.path.basename(path[n])}'; S.run(['strip','--strip-debug','-o',f,f'{root}/{path[n]}'],check=True)
+        assert sh('modinfo','-F','vermagic',f).split()[0]==ver,n
+# dependency map from every candidate module
+D=f'{W}/all/lib/modules/{ver}'; tree(path,D); print(S.run(['depmod','-b',f'{W}/all',ver],capture_output=True,text=True).stderr[:500])
+dep={}
+for l in open(D+'/modules.dep'):
+    k,v=l.split(':'); dep[nrm(k.strip())]=[nrm(x) for x in v.split()]
+fn={n:os.path.basename(path[n]) for n in path}
+add={}
+for part,see in(('vb',()),('system_dlkm',()),('vendor_dlkm',('system_dlkm',))):
+    for n in list(sets[part]):
+        for d in dep[n]:
+            if d not in sets[part] and not any(d in sets[s] for s in see): add.setdefault(part,set()).add(d)
+    sets[part]|=add.get(part,set())
+print('ditambah karena dependensi',{k:sorted(v) for k,v in add.items()})
+pre={'vb':'/lib/modules/','vendor_dlkm':'/vendor_dlkm/lib/modules/','system_dlkm':'/system_dlkm/lib/modules/'}
+def where(part,d): return pre[part] if d in sets[part] else pre['system_dlkm']
+def meta(part,d):
+    b=f'{W}/m_{part}/lib/modules/{ver}'; tree(sets[part],b); S.run(['depmod','-b',f'{W}/m_{part}',ver],capture_output=True)
+    for f in os.listdir(b):
+        if f.endswith('.ko'): shutil.copy(f'{b}/{f}',d)
+    for f in('modules.alias','modules.softdep'): shutil.copy(f'{b}/{f}',d)
+    open(d+'/modules.dep','w').write(''.join(f'{pre[part]}{fn[n]}:'+''.join(' '+where(part,x)+fn[x] for x in dep[n])+'\n' for n in sorted(sets[part])))
+    for k,v in J['load'].items():
+        if k.startswith(part+'/'): open(d+'/'+k.split('/')[1],'w').write('\n'.join(v)+'\n')
+out='out'; shutil.rmtree(out,ignore_errors=True); os.makedirs(out+'/vb'); meta('vb',out+'/vb')
+UU={'vendor_dlkm':'19d713bc-aec6-5825-b851-75e68e99fc4e','system_dlkm':'637eebeb-5e1c-5e30-9ec0-bdd3b501fe7b'}
+def prop(p): return ''.join(f'ro.product.{p}.{a}={b}\n' for a,b in(('brand','POCO'),('device','klee'),('manufacturer','Xiaomi'),('model','2511FPC34G'),('name','klee_global')))+''.join(f'ro.{p}.build.{a}={b}\n' for a,b in(('fingerprint','POCO/klee_global/klee:16/BP2A.250605.031.A3/OS3.0.309.0.WPJMIXM:user/release-keys'),('type','userdebug'),('tags','release-keys'),('version.release','17'),('version.sdk','37')))
+for p in UU:
+    r=f'{W}/{p}'; os.makedirs(r+'/lib/modules'); os.makedirs(r+'/etc'); meta(p,r+'/lib/modules'); open(r+'/etc/build.prop','w').write(prop(p))
+    for f in('fs_config_dirs','fs_config_files'): open(r+'/etc/'+f,'w').close()
+    for d,ds,fs in os.walk(r):
+        for x,m in[(d,0o755)]+[(d+'/'+f,0o644) for f in fs]:
+            os.chmod(x,m); l='system_dlkm_file' if p[0]=='s' else 'vendor_configs_file' if x.startswith(r+'/etc') else 'vendor_file'; os.setxattr(x,'security.selinux',f'u:object_r:{l}:s0'.encode()+b'\0')
+    S.run(['mkfs.erofs','-zlz4hc','-T1230768000','-U',UU[p],'--all-root',f'{out}/{p}.img',r],check=True,stdout=S.DEVNULL)
+    x=f'{W}/x_{p}'; S.run(['fsck.erofs',f'--extract={x}',f'{out}/{p}.img'],check=True,stdout=S.DEVNULL); S.run(['diff','-r',r,x],check=True)
+    print(p,'modul',len(sets[p]),'ukuran',os.path.getsize(f'{out}/{p}.img'),'isi cocok setelah dibaca ulang')
+for k,v in J['load'].items():
+    p=k.split('/')[0]; miss=[x for x in v if x.replace('-','_').removesuffix('.ko') not in sets[p]]; assert not miss,(k,miss)
+for p in sets:
+    for n in sets[p]:
+        for x in dep[n]: assert x in sets[p] or (p=='vendor_dlkm' and x in sets['system_dlkm']),(p,n,x)
+img=[os.path.join(d,'Image') for d,_,f in os.walk(root) if 'Image' in f and '_kernel_aarch64' in d][0]; shutil.copy(img,out+'/Image'); b=open(img,'rb').read(); v=re.search(rb'Linux version (\S+)',b)[1].decode(); print('Image',img,v,len(b)); assert v==ver
+print('vb modul',len(sets['vb']))
+for f in('Image','vendor_dlkm.img','system_dlkm.img'): print(hashlib.sha256(open(f'{out}/{f}','rb').read()).hexdigest(),f)

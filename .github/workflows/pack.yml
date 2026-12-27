@@ -1,0 +1,24 @@
+name: Pack 6.18 modules
+on:
+  push:
+    branches: [ci/pack-6.18]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env: {RUN: '52104733329', ART: klee-6.18-4}
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq erofs-utils kmod binutils >/dev/null
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download $RUN -R ${{ github.repository }} -n $ART -D art
+      - run: cd pack && sudo python3 pack.py ../art && sudo chmod -R a+rX out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pack-${{ env.ART }}
+          path: pack/out
+          retention-days: 14
