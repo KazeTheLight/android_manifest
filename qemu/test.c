@@ -25,7 +25,14 @@ int main(void){
   memset(p,0x5a,sz);
   pid_t c=fork(); if(!c){char*q=mmap(0,sz,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0); if(q==MAP_FAILED||q[sz-1]!=0x5a)_exit(1); q[0]=0x33;_exit(0);}
   int st=1; waitpid(c,&st,0); CK(st==0&&p[0]==0x33,"share_across_fork");
-  struct pin r={0,0}; CK(ioctl(fd,UNPIN,&r)>=0,"unpin"); CK(ioctl(fd,PIN,&r)>=0,"pin");
+  struct { unsigned o,l; } V[]={{0,0},{0,4096},{0,1<<20},{4096,4096},{4096,0}};
+  printf("ASHMEM ioctl pin=%lx unpin=%lx size=%d page=%ld\n",(unsigned long)PIN,(unsigned long)UNPIN,ioctl(fd,GET_SIZE,0),sysconf(_SC_PAGESIZE));
+  for(int i=0;i<5;i++){ struct pin r={V[i].o,V[i].l}; char nm[64]; int x;
+    errno=0; x=ioctl(fd,UNPIN,&r); sprintf(nm,"unpin(%u,%u)=%d",r.off,r.len,x); CK(x==0,nm);
+    errno=0; x=ioctl(fd,_IO(A,9),&r); sprintf(nm,"status_unpinned=%d",x); CK(x==1,nm);
+    errno=0; x=ioctl(fd,PIN,&r); sprintf(nm,"pin(%u,%u)=%d",r.off,r.len,x); CK(x==0,nm);
+    errno=0; x=ioctl(fd,_IO(A,9),&r); sprintf(nm,"status_pinned=%d",x); CK(x==0,nm); }
+  { struct pin r={1,4096}; CK(ioctl(fd,UNPIN,&r)<0&&errno==EINVAL,"unaligned_rejected"); }
   CK(!ioctl(fd,SET_PROT,(unsigned long)PROT_READ),"set_prot");
   CK(mmap(0,sz,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0)==MAP_FAILED,"readonly_enforced");
   return bad; }

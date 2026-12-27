@@ -13,16 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: base, run: '52087388488', art: klee-6.18-2}
-          - {mode: modules, run: '52087388488', art: klee-6.18-2}
-          - {mode: control, run: '52044076108', art: klee-6.18-1}
+          - {mode: base, repo: android_manifest, run: '52087388488', art: klee-6.18-2}
+          - {mode: c66, repo: android_kernel, run: '52083229154', art: ''}
     name: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-arm busybox-static kmod cpio binutils gcc unzip >/dev/null
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download ${{ matrix.run }} -R ${{ github.repository }} -n ${{ matrix.art }} -D art && df -h . | tail -1
+        run: gh run download ${{ matrix.run }} -R ${{ github.repository_owner }}/${{ matrix.repo }} ${{ matrix.art && format('-n {0}', matrix.art) }} -D art && find art -name 'K-One*.zip' -exec unzip -qo {} -d art/ak \; && (gunzip -k art/ak/Image.gz || true) && find art -name 'Image*' && df -h . | tail -1
       - run: cd qemu && gcc -static -O2 -o test test.c && sudo python3 run.py ../art ${{ matrix.mode }}
       - if: always()
         uses: actions/upload-artifact@v4

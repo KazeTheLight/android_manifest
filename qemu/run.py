@@ -2,7 +2,7 @@ import subprocess,sys,os,re,shutil,time
 root,mode=sys.argv[1],sys.argv[2]; T0=time.time()
 img=[os.path.join(d,'Image') for d,_,f in os.walk(root) if 'Image' in f][0]; print('Image',img,flush=True)
 L=[l.split() for l in open('mods.txt')]
-if mode=='control': L=L[:2]
+if mode in('control','c66'): L=L[:2]
 W='rd'; shutil.rmtree(W,ignore_errors=True)
 for d in ('bin','dev','proc','sys','tmp','lib'): os.makedirs(f'{W}/{d}')
 shutil.copy('/bin/busybox',W+'/bin/busybox'); subprocess.run(['chroot',W,'/bin/busybox','--install','-s','/bin'],check=True)
@@ -21,7 +21,7 @@ for k in range(25 if full else 1):
     with open(log,'wb') as f:
         try: rc=subprocess.run(['qemu-system-aarch64','-M','virt,gic-version=3','-cpu','max,pauth-impdef=on','-accel','tcg,thread=multi','-smp','4','-m','4096','-nographic','-no-reboot','-kernel',img,'-initrd','rd.gz','-append','console=ttyAMA0 earlycon loglevel=7 panic=-1 printk.devkmsg=on'],stdin=subprocess.DEVNULL,stdout=f,stderr=f,timeout=400).returncode
         except subprocess.TimeoutExpired: rc='TIMEOUT'
-    t=open(log,errors='replace').read(); mk=re.findall(r'@@(?!LOAD )[^\r\n]*',t); ld=re.findall(r'@@LOAD (\S+)',t)
+    t=open(log,errors='replace').read(); mk=re.findall(r'@@(?!LOAD )[^\r\n]*',t); ld=re.findall(r'@@LOAD (\S+)',t); print(*re.findall(r'ASHMEM [^\r\n]*',t),sep='\n') if not full else 0
     print(f'== putaran {k} rc={rc} detik={int(time.time()-T0)} dimuat={len(ld)}',flush=True)
     for e in re.findall(r'[^\r\n]*(?:CFI failure|Unable to handle|Internal error|Kernel panic|disagrees about|Unknown symbol|invalid module format|WARNING:|BUG:|rust_kernel: panicked|pc : )[^\r\n]*',t)[:25]: print('   ',e[:200])
     end='@@END' in t
@@ -35,4 +35,5 @@ print('dilewati:',skip); t=open(log,errors='replace').read()
 ok='@@END' in t and '@@BINDERFS PASS' in t and '@@ZRAM PASS' in t
 ash='@@ASHMEM PASS' in t
 if mode=='control': print('KONTROL: ashmem',ash,'(harus False)'); sys.exit(0 if '@@BOOT' in t and not ash else 1)
+if mode=='c66': print('C66 ashmem',ash); sys.exit(0 if ash else 1)
 print('HASIL',mode,'boot/binder/zram',ok,'ashmem',ash); sys.exit(0 if ok and ash else 1)
