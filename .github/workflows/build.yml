@@ -1,111 +1,179 @@
-name: Build Kernel and Release
+name: Build klee 6.18
 
 on:
+  push:
+    branches: [ci/klee-c-oss]
+    paths: [default.xml, .github/workflows/build.yml]
   workflow_dispatch:
+    inputs:
+      clean:
+        description: Ignore the saved Bazel cache
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write   # lets the job delete its own outdated caches
+
+concurrency:
+  group: klee-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
-  KERNEL_MANIFEST_URL: https://android.googlesource.com/kernel/manifest
-  KERNEL_MANIFEST_BRANCH: common-android17-6.18-2026-12
-  LOCAL_MANIFEST_URL: https://github.com/xiaomi-klee-devs/android_manifest
-  LOCAL_MANIFEST_BRANCH: kernel/bsp-klee-c-oss
+  SRC: ${{ github.workspace }}/src
+  BAZEL_DISK: ${{ github.workspace }}/bazel-disk
+  # GitHub allows 10 GB of cache per repository.
+  SYNC_LIMIT_MB: 6000
+  BAZEL_LIMIT_MB: 9000   # before zstd compression
 
 jobs:
-  prepare:
-    runs-on: ubuntu-latest
-    outputs:
-      date: ${{ steps.setdate.outputs.date }}
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
     steps:
-      - name: Generate build date
-        id: setdate
-        run: echo "date=$(TZ=Asia/Jakarta date +%Y%m%d%H%M)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          path: ci
 
-  build_kernel:
-    name: Build Kernel
-    runs-on: ubuntu-latest
-    needs: prepare
-    env:
-      DATE: ${{ needs.prepare.outputs.date }}
-
-    steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Set environment
-        run: echo "ARTIFACT=$GITHUB_WORKSPACE/artifact" >> "$GITHUB_ENV"
-
-      - name: Install tools
+      - name: Prepare runner
         run: |
-          mkdir -p ~/.bin
-          curl -s https://storage.googleapis.com/git-repo-downloads/repo > ~/.bin/repo
+          mkdir -p "$SRC" "$BAZEL_DISK" ~/.bin
+          curl -sSf https://storage.googleapis.com/git-repo-downloads/repo -o ~/.bin/repo
           chmod a+x ~/.bin/repo
           echo "$HOME/.bin" >> "$GITHUB_PATH"
-          sudo apt-get update -y
-          sudo apt-get install -y device-tree-compiler python3
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift
+          command -v dtc >/dev/null || { sudo apt-get update -y; sudo apt-get install -y device-tree-compiler; }
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global color.ui false
+          df -h /
 
-      - name: Sync kernel source
+      # Checkpoint 1: synced sources. Pinned projects never need a new download;
+      # the three fork branches are updated on top of the restored copy.
+      - name: Restore source checkpoint
+        id: sync-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: src/.repo
+          key: sync-v1-${{ hashFiles('ci/default.xml') }}
+          restore-keys: sync-v1-
+
+      - name: Sync sources
+        working-directory: src
         run: |
-          repo init -u "$KERNEL_MANIFEST_URL" -b "$KERNEL_MANIFEST_BRANCH" --depth=1 --no-repo-verify
-          git clone "$LOCAL_MANIFEST_URL" -b "$LOCAL_MANIFEST_BRANCH" .repo/local_manifests
-          repo sync --force-sync --no-clone-bundle --no-tags -j"$(nproc --all)"
+          repo init -u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -b "$GITHUB_REF_NAME" --depth=1 --no-repo-verify
+          for i in 1 2 3; do
+            repo sync -c --force-sync --no-clone-bundle --no-tags -j8 && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
+          repo manifest -r -o ../sources.xml
+          for p in kernel-6.18 kernel_device_modules-6.18 vendor/mediatek/kernel_modules; do
+            echo "- \`$p\` $(git -C "$p" log -1 --format='%h %s')" >> "$GITHUB_STEP_SUMMARY"
+          done
+          mb=$(du -sm .repo | cut -f1)
+          echo ".repo: ${mb} MB"
+          echo "mb=$mb" >> "$GITHUB_ENV"
+          df -h /
 
-      - name: Fix Ubuntu 24.04 sandbox restriction
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Save source checkpoint
+        if: steps.sync-cache.outputs.cache-hit != 'true' && fromJSON(env.mb) <= fromJSON(env.SYNC_LIMIT_MB)
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: src/.repo
+          key: sync-v1-${{ hashFiles('ci/default.xml') }}
 
-      - name: Build kernel
+      # Checkpoint 2: finished Bazel actions, saved even when the build fails.
+      - name: Restore Bazel checkpoint
+        if: ${{ !inputs.clean }}
+        uses: actions/cache/restore@v4
+        with:
+          path: bazel-disk
+          key: bazel-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bazel-v1-
+
+      - name: Build
+        working-directory: src
         run: |
-          mkdir -p "$ARTIFACT"
-          ./kernel_device_modules-6.18/build.sh
-          cd out/dist
-          zip -r9 "kernel-${DATE}.zip" .
-          mv "kernel-${DATE}.zip" "$ARTIFACT"
+          set -o pipefail
+          touch "$GITHUB_WORKSPACE/build-start"
+          # Stamping puts commit ids into every action and would defeat the cache.
+          # The exact commits are kept in sources.xml instead.
+          cat > user.bazelrc <<EOF
+          common --disk_cache=$BAZEL_DISK
+          build:stamp --nostamp
+          build --verbose_failures
+          EOF
+          cat user.bazelrc
+          bash ./kernel_device_modules-6.18/build.sh 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
-      - name: Upload artifact
+      - name: Show errors
+        if: failure()
+        run: |
+          grep -nE "ERROR:|error:|undefined!|No space left|FAILED" build.log | head -60 | tee errors.txt
+          { echo '```'; cut -c1-400 errors.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          df -h /
+
+      - name: Trim Bazel checkpoint
+        if: always()
+        run: |
+          pkill -f output_user_root || true
+          du -sm "$BAZEL_DISK"
+          # Bazel refreshes the mtime of entries it reuses, so drop the oldest first.
+          total=$(du -sm "$BAZEL_DISK" | cut -f1)
+          if [ "$total" -gt "$BAZEL_LIMIT_MB" ]; then
+            need=$(( (total - BAZEL_LIMIT_MB) * 1048576 ))
+            find "$BAZEL_DISK" -type f -printf '%T@ %s %p\n' | sort -n |
+              awk -v need="$need" '{ if (sum >= need) exit; sum += $2; sub(/^[^ ]+ [^ ]+ /, ""); print }' |
+              xargs -r -d '\n' rm -f
+            du -sm "$BAZEL_DISK"
+          fi
+          if [ -n "$(find "$BAZEL_DISK" -type f -newer build-start -print -quit 2>/dev/null)" ]; then
+            echo "bazel_new=1" >> "$GITHUB_ENV"
+          fi
+
+      - name: Save Bazel checkpoint
+        id: bazel-save
+        if: always() && env.bazel_new == '1'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: bazel-disk
+          key: bazel-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Delete outdated caches
+        if: always() && env.bazel_new == '1'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for prefix in bazel-v1- sync-v1-; do
+            gh cache list -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "$prefix" \
+              --sort created_at --order desc --limit 50 --json id --jq '.[1:][].id' |
+              xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
+          done
+          gh cache list -R "$GITHUB_REPOSITORY"
+
+      - name: Upload kernel
         uses: actions/upload-artifact@v4
         with:
-          name: kernel-${{ env.DATE }}
-          path: ${{ env.ARTIFACT }}/*
+          name: klee-6.18-${{ github.run_number }}
+          path: |
+            src/out/dist
+            sources.xml
+          compression-level: 6
+          retention-days: 14
 
-  create_release:
-    name: Create Release
-    needs: [prepare, build_kernel]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ needs.prepare.outputs.date }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup git authentication
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/xiaomi-klee-devs/android_manifest.git"
-
-      - name: Create git tag
-        run: |
-          git tag -a "$TAG" -m "Beyond what's right, i want to live with you, ktms."
-          git push origin "$TAG"
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
         with:
-          path: artifact
-
-      - name: Upload artifacts to release
-        uses: softprops/action-gh-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ env.TAG }}
-          files: artifact/**
-          body: |
-            Device Target: POCO X8 Pro / REDMI Turbo 5
-            Kernel Manifest: https://github.com/xiaomi-klee-devs/android_manifest.git
-            Kernel Version: 6.18.65
-            Clang Version: - (we're using bazel)
-
-            ### Changelog:
-            - just read the commits.
+          name: log-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            build.log
+            sources.xml
+          retention-days: 14
+          if-no-files-found: ignore
