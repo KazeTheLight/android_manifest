@@ -13,9 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: base, repo: android_manifest, run: '52112691301', art: klee-6.18-5}
-          - {mode: modules, repo: android_manifest, run: '52112691301', art: klee-6.18-5}
-          - {mode: fh, repo: android_manifest, run: '52112691301', art: klee-6.18-5}
+          - {mode: base, repo: android_manifest, run: '52128691188', art: klee-6.18-f1}
+          - {mode: modules, repo: android_manifest, run: '52128691188', art: klee-6.18-f1}
+          - {mode: fh, repo: android_manifest, run: '52128691188', art: klee-6.18-f1}
     name: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
