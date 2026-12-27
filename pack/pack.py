@@ -10,7 +10,12 @@ def tree(names,d):
         f=f'{d}/{os.path.basename(path[n])}'; S.run(['strip','--strip-debug','-o',f,f'{root}/{path[n]}'],check=True)
         assert sh('modinfo','-F','vermagic',f).split()[0]==ver,n
 # dependency map from every candidate module
-D=f'{W}/all/lib/modules/{ver}'; tree(path,D); print(S.run(['depmod','-b',f'{W}/all',ver],capture_output=True,text=True).stderr[:500])
+EXTRA={'page_pool','pwrseq_core','crc_ccitt'}
+for x in ('modules.order','modules.builtin'): pass
+D=f'{W}/all/lib/modules/{ver}'; tree(allm|EXTRA,D)
+vs=[os.path.join(d,'vmlinux.symvers') for d,_,f in os.walk(root) if 'vmlinux.symvers' in f and '_kernel_aarch64' in d][0]; print('symvers',vs)
+e=S.run(['depmod','-e','-E',vs,'-b',f'{W}/all',ver],capture_output=True,text=True).stderr
+bad=[l for l in e.splitlines() if 'needs unknown' in l or 'disagrees' in l]; print('simbol tak terpenuhi / beda CRC',len(bad)); print('\n'.join(bad[:40])); assert not bad
 dep={}
 for l in open(D+'/modules.dep'):
     k,v=l.split(':'); dep[nrm(k.strip())]=[nrm(x) for x in v.split()]
@@ -21,6 +26,7 @@ for part,see in(('vb',()),('system_dlkm',()),('vendor_dlkm',('system_dlkm',))):
         for d in dep[n]:
             if d not in sets[part] and not any(d in sets[s] for s in see): add.setdefault(part,set()).add(d)
     sets[part]|=add.get(part,set())
+assert set().union(*add.values())<=EXTRA|sets['vb']|sets['system_dlkm'],add
 print('ditambah karena dependensi',{k:sorted(v) for k,v in add.items()})
 pre={'vb':'/lib/modules/','vendor_dlkm':'/vendor_dlkm/lib/modules/','system_dlkm':'/system_dlkm/lib/modules/'}
 def where(part,d): return pre[part] if d in sets[part] else pre['system_dlkm']
@@ -34,9 +40,8 @@ def meta(part,d):
         if k.startswith(part+'/'): open(d+'/'+k.split('/')[1],'w').write('\n'.join(v)+'\n')
 out='out'; shutil.rmtree(out,ignore_errors=True); os.makedirs(out+'/vb'); meta('vb',out+'/vb')
 UU={'vendor_dlkm':'19d713bc-aec6-5825-b851-75e68e99fc4e','system_dlkm':'637eebeb-5e1c-5e30-9ec0-bdd3b501fe7b'}
-def prop(p): return ''.join(f'ro.product.{p}.{a}={b}\n' for a,b in(('brand','POCO'),('device','klee'),('manufacturer','Xiaomi'),('model','2511FPC34G'),('name','klee_global')))+''.join(f'ro.{p}.build.{a}={b}\n' for a,b in(('fingerprint','POCO/klee_global/klee:16/BP2A.250605.031.A3/OS3.0.309.0.WPJMIXM:user/release-keys'),('type','userdebug'),('tags','release-keys'),('version.release','17'),('version.sdk','37')))
 for p in UU:
-    r=f'{W}/{p}'; os.makedirs(r+'/lib/modules'); os.makedirs(r+'/etc'); meta(p,r+'/lib/modules'); open(r+'/etc/build.prop','w').write(prop(p))
+    r=f'{W}/{p}'; os.makedirs(r+'/lib/modules'); os.makedirs(r+'/etc'); meta(p,r+'/lib/modules'); shutil.copy(p+'.prop',r+'/etc/build.prop')
     for f in('fs_config_dirs','fs_config_files'): open(r+'/etc/'+f,'w').close()
     for d,ds,fs in os.walk(r):
         for x,m in[(d,0o755)]+[(d+'/'+f,0o644) for f in fs]:
