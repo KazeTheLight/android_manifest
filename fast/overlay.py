@@ -17,7 +17,9 @@ for t in targets:
 old = {}
 for r, _, fs in os.walk(dist):
     for f in fs:
-        if f.endswith('.ko') and 'unstripped' not in r: old.setdefault(f, []).append(os.path.join(r, f))
+        # Only the installed copy comes from these targets. The kernel builds put their own
+        # variant of some modules (zsmalloc, mtk-socinfo, ...) elsewhere, those must stay.
+        if f.endswith('.ko') and '_modules_install.' in r: old.setdefault(f, []).append(os.path.join(r, f))
 miss = sorted(set(new) - set(old)); print('not in the base build', len(miss), miss[:20])
 same = 0; ch = []
 for f in sorted(set(new) & set(old)):
