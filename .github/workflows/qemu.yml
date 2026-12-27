@@ -13,8 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {mode: base, repo: android_manifest, run: '52104733329', art: klee-6.18-4}
-          - {mode: modules, repo: android_manifest, run: '52104733329', art: klee-6.18-4}
+          - {mode: fhold, repo: android_manifest, run: '52104733329', art: klee-6.18-4}
     name: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +21,7 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh run download ${{ matrix.run }} -R ${{ github.repository_owner }}/${{ matrix.repo }} ${{ matrix.art && format('-n {0}', matrix.art) }} -D art && find art -name 'K-One*.zip' -exec unzip -qo {} -d art/ak \; && (gunzip -k art/ak/Image.gz || true) && find art -name 'Image*' && df -h . | tail -1
-      - run: cd qemu && gcc -static -O2 -o test test.c && sudo python3 run.py ../art ${{ matrix.mode }}
+      - run: cd qemu && gcc -static -O2 -o test test.c && case ${{ matrix.mode }} in fh*) python3 fh.py ../art ${{ matrix.mode }} | tee log-${{ matrix.mode }}-0.txt; exit ${PIPESTATUS[0]};; esac; sudo python3 run.py ../art ${{ matrix.mode }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
