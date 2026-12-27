@@ -1,0 +1,150 @@
+name: Fast klee 6.18 modules
+
+# Rebuilds only the modules named in fast/fast.env on top of a finished full build.
+# Refuses when the change needs a full build. Saves no caches.
+on:
+  push:
+    branches: [ci/klee-c-oss-rust]
+    paths: ['fast/**', .github/workflows/fast.yml]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: klee-fast
+
+env:
+  SRC: ${{ github.workspace }}/src
+  BAZEL_DISK: ${{ github.workspace }}/bazel-disk
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ci
+
+      - name: Read settings
+        run: grep -E '^[A-Z_]+=' ci/fast/fast.env | tee -a "$GITHUB_ENV"
+
+      - name: Prepare runner
+        run: |
+          mkdir -p "$SRC" "$BAZEL_DISK" ~/.bin
+          curl -sSf https://storage.googleapis.com/git-repo-downloads/repo -o ~/.bin/repo
+          chmod a+x ~/.bin/repo
+          echo "$HOME/.bin" >> "$GITHUB_PATH"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/share/swift
+          command -v dtc >/dev/null || { sudo apt-get update -y; sudo apt-get install -y device-tree-compiler; }
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global color.ui false
+          df -h /
+
+      - name: Get the base build
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          nohup sh -c 'gh run download "$BASE_RUN" -R "$GITHUB_REPOSITORY" -n "$BASE_ART" -D base && touch base.ok' > base.log 2>&1 &
+          command -v modinfo; ls /usr/bin/llvm-objcopy-* | tail -1
+
+      - name: Restore source checkpoint
+        id: sync-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: src/.repo
+          key: sync-v1-${{ hashFiles('ci/default.xml') }}
+          restore-keys: sync-v1-
+
+      - name: Sync sources
+        working-directory: src
+        run: |
+          repo init -u "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" -b "$GITHUB_REF_NAME" --depth=1 --no-repo-verify
+          for i in 1 2 3; do
+            repo sync -c --force-sync --no-clone-bundle --no-tags -j8 && break
+            [ "$i" = 3 ] && exit 1
+            sleep 20
+          done
+          repo manifest -r -o ../sources.xml
+          for p in kernel-6.18 kernel_device_modules-6.18 vendor/mediatek/kernel_modules; do
+            echo "- \`$p\` $(git -C "$p" log -1 --format='%h %s')" >> "$GITHUB_STEP_SUMMARY"
+          done
+          mb=$(du -sm .repo | cut -f1)
+          echo ".repo: ${mb} MB"
+          echo "mb=$mb" >> "$GITHUB_ENV"
+          df -h /
+
+      - name: Check that a module-only build is safe
+        working-directory: src
+        run: |
+          for i in $(seq 60); do [ -e ../base.ok ] && break; sleep 5; done
+          cat ../base.log; test -e ../base.ok
+          python3 ../ci/fast/check.py ../base/sources.xml ../sources.xml $TARGETS
+
+      - name: Register the Rust toolchain
+        working-directory: src
+        run: |
+          git -C build/bazel_mgk_rules apply --verbose "$GITHUB_WORKSPACE/ci/patches/mgk-rust.patch"
+          grep -n kleaf_rust_toolchain MODULE.bazel
+          . kernel-6.18/bazel/constants.scl
+          ls -d "prebuilts/rust-toolchain/linux-x86/$RUSTC_VERSION"
+
+      - name: Restore Bazel checkpoint of the base build
+        id: bz
+        uses: actions/cache/restore@v4
+        with:
+          path: bazel-disk
+          key: bazel-v1-${{ env.BASE_RUN }}-1
+          restore-keys: bazel-v1-
+
+      - name: Build
+        working-directory: src
+        run: |
+          set -o pipefail
+          echo "cache: ${{ steps.bz.outputs.cache-matched-key }}"
+          cat > user.bazelrc <<EOF
+          common --disk_cache=$BAZEL_DISK
+          build:stamp --nostamp
+          build --verbose_failures
+          EOF
+          DEVICE_MODULES_DIR=kernel_device_modules-6.18
+          source $DEVICE_MODULES_DIR/kernel/kleaf/_setup_env.sh
+          T=; for t in $TARGETS; do T="$T $t.user"; done
+          # Same flags as kernel_device_modules/build.sh, otherwise the cache does not match.
+          tools/bazel --output_user_root=$OUT_DIR --output_base=$OUT_DIR/bazel/output_user_root/output_base build \
+            --experimental_writable_outputs --config=stamp --//build/bazel_mgk_rules:kernel_version=6.18 $T \
+            2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Put the new modules into the base build
+        run: |
+          mkdir -p tools; ln -sf "$(ls /usr/bin/llvm-objcopy-* | tail -1)" tools/llvm-objcopy; export PATH="$PWD/tools:$PATH"
+          B=$(find src/out/bazel/output_user_root/output_base/execroot -maxdepth 5 -type d -path '*bazel-out/*/bin' | paste -sd:); echo "$B"
+          python3 ci/fast/overlay.py base/src/out/dist "$B" $TARGETS | tee overlay.txt
+          { echo '```'; tail -30 overlay.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          cp sources.xml base/sources.xml
+
+      - name: Upload kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: klee-6.18-f${{ github.run_number }}
+          path: |
+            base/src/out/dist
+            base/sources.xml
+          compression-level: 6
+          retention-days: 14
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-f${{ github.run_number }}
+          path: |
+            build.log
+            sources.xml
+            overlay.txt
+          retention-days: 14
+          if-no-files-found: ignore
