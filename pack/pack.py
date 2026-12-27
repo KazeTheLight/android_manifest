@@ -2,6 +2,9 @@ import json,os,subprocess as S,shutil,sys,re,hashlib
 root=sys.argv[1]; J=json.load(open('lists.json')); path=J['path']; sets={k:set(v) for k,v in J['sets'].items()}
 sh=lambda *a,**k:S.run(a,check=True,capture_output=True,text=True,**k).stdout
 nrm=lambda f:os.path.basename(f)[:-3].replace('-','_')
+DROP={'kheaders'}  # developer headers only; keeps system_dlkm below its stock size
+for k in sets: sets[k]-=DROP
+J['load']={k:[x for x in v if x.replace('-','_').removesuffix('.ko') not in DROP] for k,v in J['load'].items()}
 allm=set().union(*sets.values()); W='w'; shutil.rmtree(W,ignore_errors=True)
 ver=sh('modinfo','-F','vermagic',f"{root}/{path['mediatek_drm']}").split()[0]; print('versi',ver)
 def tree(names,d):
@@ -48,6 +51,7 @@ for p in UU:
             os.chmod(x,m); l='system_dlkm_file' if p[0]=='s' else 'vendor_configs_file' if x.startswith(r+'/etc') else 'vendor_file'; os.setxattr(x,'security.selinux',f'u:object_r:{l}:s0'.encode()+b'\0')
     S.run(['mkfs.erofs','-zlz4hc','-T1230768000','-U',UU[p],'--all-root',f'{out}/{p}.img',r],check=True,stdout=S.DEVNULL)
     x=f'{W}/x_{p}'; S.run(['fsck.erofs',f'--extract={x}',f'{out}/{p}.img'],check=True,stdout=S.DEVNULL); S.run(['diff','-r',r,x],check=True)
+    assert os.path.getsize(f'{out}/{p}.img')<={'vendor_dlkm':36634624,'system_dlkm':7221248}[p],p
     print(p,'modul',len(sets[p]),'ukuran',os.path.getsize(f'{out}/{p}.img'),'isi cocok setelah dibaca ulang')
 for k,v in J['load'].items():
     p=k.split('/')[0]; miss=[x for x in v if x.replace('-','_').removesuffix('.ko') not in sets[p]]; assert not miss,(k,miss)
