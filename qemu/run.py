@@ -13,25 +13,40 @@ for n,p in L:
     if not os.path.exists(s): print('tidak ada',p); continue
     subprocess.run(['strip','--strip-debug','-o',f'{M}/{n}.ko',s],check=True)
 r=subprocess.run(['depmod','-b',W,'-e','-F',os.environ.get('SYSMAP') or '/dev/null',K] if os.environ.get('SYSMAP') else ['depmod','-b',W,K],capture_output=True,text=True); print('depmod',r.returncode,r.stderr[:1500])
-skip=[]; full=mode=='modules'; best=''
-for k in range(25 if full else 1):
-    if full: open(W+'/order','w').write(''.join(n+'\n' for n,_ in L if n not in skip))
+skip=set(); full=mode=='modules'; names=[n for n,_ in L]
+dep={}
+for l in open(M+'/modules.dep'):
+    k,v=l.split(':'); dep[k[:-3]]={x[:-3] for x in v.split()}
+BAD=r'CFI failure|Unable to handle|Internal error|Kernel panic|kernel BUG|disagrees about|Unknown symbol|invalid module format|panicked|soft lockup|rcu.*stall'
+def boot(log):
     subprocess.run(f"cd {W} && find . | cpio -o -H newc --quiet | gzip -1 > ../rd.gz",shell=True,check=True)
-    log=f'log-{mode}-{k}.txt'
     with open(log,'wb') as f:
-        try: rc=subprocess.run(['qemu-system-aarch64','-M','virt,gic-version=3','-cpu','max,pauth-impdef=on','-accel','tcg,thread=multi','-smp','4','-m','4096','-nographic','-no-reboot','-kernel',img,'-initrd','rd.gz','-append','console=ttyAMA0 earlycon loglevel=7 panic=-1 printk.devkmsg=on'],stdin=subprocess.DEVNULL,stdout=f,stderr=f,timeout=400).returncode
-        except subprocess.TimeoutExpired: rc='TIMEOUT'
-    t=open(log,errors='replace').read(); mk=re.findall(r'@@(?!LOAD )[^\r\n]*',t); ld=re.findall(r'@@LOAD (\S+)',t); print(*re.findall(r'ASHMEM [^\r\n]*',t),sep='\n') if not full else 0
-    print(f'== putaran {k} rc={rc} detik={int(time.time()-T0)} dimuat={len(ld)}',flush=True)
-    for e in re.findall(r'[^\r\n]*(?:CFI failure|Unable to handle|Internal error|Kernel panic|disagrees about|Unknown symbol|invalid module format|WARNING:|BUG:|rust_kernel: panicked|pc : )[^\r\n]*',t)[:25]: print('   ',e[:200])
+        q=subprocess.Popen(['qemu-system-aarch64','-M','virt,gic-version=3','-cpu','max,pauth-impdef=on','-accel','tcg,thread=multi','-smp','4','-m','4096','-nographic','-no-reboot','-kernel',img,'-initrd','rd.gz','-append','console=ttyAMA0 earlycon loglevel=7 panic=-1 printk.devkmsg=on'],stdin=subprocess.DEVNULL,stdout=f,stderr=f)
+        sz=-1; last=time.time(); t0=last
+        while q.poll() is None:
+            time.sleep(1); n=os.path.getsize(log)
+            if n!=sz: sz,last=n,time.time()
+            if time.time()-last>60 or time.time()-t0>900: q.kill(); q.wait(); return 'MACET'
+        return q.returncode
+for k in range(8 if full else 1):
+    if full:
+        open(W+'/order','w').write(''.join(n+'\n' for n in names if n not in skip))
+        if k==0: open(W+'/tolerant','w').close()
+        elif os.path.exists(W+'/tolerant'): os.remove(W+'/tolerant')
+    log=f'log-{mode}-{k}.txt'; rc=boot(log); t=open(log,errors='replace').read()
+    seg=re.split(r'@@LOAD (\S+)',t); ld=seg[1::2]; cul={}
+    for n,x in zip(ld,seg[2::2]):
+        e=re.findall(r'[^\r\n]*(?:'+BAD+r')[^\r\n]*',x)
+        if e or '@@HANG' in x: cul[n]=(e+re.findall(r'pc : [^\r\n]*',x)+re.findall(r'@@HANG[^\r\n]*',x))[:4]
     end='@@END' in t
-    if end or not full or not ld:
-        for m in mk[:80]: print('  @@'+m)
-        if not mk: print(t[-3000:])
-        break
-    print('   PENYEBAB:',ld[-1],flush=True); skip.append(ld[-1])
-    if time.time()-T0>2400: print('waktu habis'); break
-print('dilewati:',skip); t=open(log,errors='replace').read()
+    print(f'== putaran {k} rc={rc} detik={int(time.time()-T0)} dicoba={len(ld)} selesai={end}',flush=True)
+    if not end and ld and ld[-1] not in cul: cul[ld[-1]]=['terakhir sebelum berhenti']
+    for n,e in cul.items(): print('  BERMASALAH',n); [print('      ',x[:190]) for x in e]
+    for x in re.findall(r'@@(?!LOAD |HANG)[^\r\n]*',t)[:90]: print('  '+x[:200])
+    if not ld and not end: print(t[-2500:])
+    if not full or (k>0 and end and not cul): break
+    skip|=set(cul); skip|={n for n in names if dep.get(n,set())&skip}; print('  dilewati berikutnya',len(skip),sorted(skip),flush=True)
+print('dilewati:',sorted(skip)); t=open(log,errors='replace').read()
 ok='@@END' in t and '@@BINDERFS PASS' in t and '@@ZRAM PASS' in t
 ash='@@ASHMEM PASS' in t
 if mode=='control': print('KONTROL: ashmem',ash,'(harus False)'); sys.exit(0 if '@@BOOT' in t and not ash else 1)

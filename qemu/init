@@ -13,7 +13,13 @@ if modprobe zram; then
   [ "$a" = "$b" ] && echo "@@ZRAM PASS" || echo "@@ZRAM FAIL"
 else echo "@@ZRAM FAIL"; fi
 if [ -f /order ]; then
-  while read m; do echo "@@LOAD $m"; e=$(modprobe $m 2>&1) || echo "@@ERR $m $e"; done < /order
+  [ -f /tolerant ] && echo 0 > /proc/sys/kernel/panic_on_oops
+  while read m; do
+    echo "@@LOAD $m"; f=/tmp/$m; i=0
+    ( modprobe $m > $f.e 2>&1; echo $? > $f.r ) &
+    while [ ! -s $f.r ] && [ $i -lt 160 ]; do usleep 50000; i=$((i+1)); done
+    if [ ! -s $f.r ]; then echo "@@HANG $m"; elif [ "$(cat $f.r)" != 0 ]; then echo "@@ERR $m $(cat $f.e | tr '\n' ' ')"; fi
+  done < /order
   sleep 5; echo "@@LOADED $(wc -l < /proc/modules)"
 fi
 echo "@@END"; sync; poweroff -f
