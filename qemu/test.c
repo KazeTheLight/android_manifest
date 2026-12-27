@@ -15,7 +15,7 @@
 struct pin { unsigned off,len; };
 #define PIN _IOW(A,7,struct pin)
 #define UNPIN _IOW(A,8,struct pin)
-#define CK(c,n) do{int r=!!(c);printf("ASHMEM %s %s errno=%d\n",n,r?"OK":"FAIL",r?0:errno);bad|=!r;}while(0)
+#define CK(c,n) do{int ok_=!!(c);printf("ASHMEM %s %s errno=%d\n",n,ok_?"OK":"FAIL",ok_?0:errno);bad|=!ok_;}while(0)
 int main(void){
   int bad=0,fd=open("/dev/ashmem",O_RDWR|O_CLOEXEC); CK(fd>=0,"open"); if(fd<0) return 1;
   char n[256]="klee-test",g[256]={0}; size_t sz=1<<20;
@@ -29,9 +29,9 @@ int main(void){
   printf("ASHMEM ioctl pin=%lx unpin=%lx size=%d page=%ld\n",(unsigned long)PIN,(unsigned long)UNPIN,ioctl(fd,GET_SIZE,0),sysconf(_SC_PAGESIZE));
   for(int i=0;i<5;i++){ struct pin r={V[i].o,V[i].l}; char nm[64]; int x;
     errno=0; x=ioctl(fd,UNPIN,&r); sprintf(nm,"unpin(%u,%u)=%d",r.off,r.len,x); CK(x==0,nm);
-    errno=0; x=ioctl(fd,_IO(A,9),&r); sprintf(nm,"status_unpinned=%d",x); CK(x==1,nm);
+    errno=0; x=ioctl(fd,_IO(A,9),&r); sprintf(nm,"status_unpinned=%d",x); CK(x==0,nm);
     errno=0; x=ioctl(fd,PIN,&r); sprintf(nm,"pin(%u,%u)=%d",r.off,r.len,x); CK(x==0,nm);
-    errno=0; x=ioctl(fd,_IO(A,9),&r); sprintf(nm,"status_pinned=%d",x); CK(x==0,nm); }
+    errno=0; x=ioctl(fd,_IO(A,9),&r); sprintf(nm,"status_pinned=%d",x); CK(x==1,nm); }
   { struct pin r={1,4096}; CK(ioctl(fd,UNPIN,&r)<0&&errno==EINVAL,"unaligned_rejected"); }
   CK(!ioctl(fd,SET_PROT,(unsigned long)PROT_READ),"set_prot");
   CK(mmap(0,sz,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0)==MAP_FAILED,"readonly_enforced");
