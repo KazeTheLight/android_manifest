@@ -74,6 +74,7 @@ jobs:
             echo "- \`$p\` $(git -C "$p" log -1 --format='%h %s')" >> "$GITHUB_STEP_SUMMARY"
           done
           mb=$(du -sm .repo | cut -f1)
+          du -sm $(repo list -p) 2>/dev/null | sort -rn | head -25
           echo ".repo: ${mb} MB"
           echo "mb=$mb" >> "$GITHUB_ENV"
           df -h /
@@ -90,6 +91,9 @@ jobs:
         working-directory: src
         run: |
           git -C build/bazel_mgk_rules apply --verbose "$GITHUB_WORKSPACE/ci/patches/mgk-rust.patch"
+          # volatile-status.txt holds the build time. As an input of every kernel action it
+          # changes every cache key, so the kernel and the modules were never cached.
+          git -C build/kernel apply --verbose "$GITHUB_WORKSPACE/ci/patches/kleaf-cache.patch"
           grep -n kleaf_rust_toolchain MODULE.bazel
           . kernel-6.18/bazel/constants.scl
           ls -d "prebuilts/rust-toolchain/linux-x86/$RUSTC_VERSION"

@@ -1,0 +1,23 @@
+diff --git a/kleaf/impl/kernel_env.bzl b/kleaf/impl/kernel_env.bzl
+index 3b7d584..6a8e0b5 100644
+--- a/kleaf/impl/kernel_env.bzl
++++ b/kleaf/impl/kernel_env.bzl
+@@ -447,7 +447,6 @@ def _kernel_env_impl(ctx):
+ 
+     setup_inputs = [
+         out_file,
+-        ctx.version_file,
+     ] + env_setup_cmds.inputs
+     setup_transitive_inputs = []
+     if kconfig_ext:
+@@ -686,8 +685,8 @@ def _get_env_setup_cmds(ctx):
+         fi
+     """.format(
+         toolchains_setup_env_var_cmd = toolchains.kernel_setup_env_var_cmd,
+-        get_make_jobs_cmd = status.get_volatile_status_cmd(ctx, "MAKE_JOBS"),
+-        get_make_keep_going_cmd = status.get_volatile_status_cmd(ctx, "MAKE_KEEP_GOING"),
++        get_make_jobs_cmd = ":",
++        get_make_keep_going_cmd = ":",
+         kernel_build_workspace_root = ctx.label.workspace_root,
+         kernel_build_label = str(ctx.label).removesuffix("_env"),
+         pahole = ctx.executable.pahole.path,
