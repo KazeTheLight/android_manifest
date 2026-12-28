@@ -78,11 +78,11 @@
   <project remote="aosp" path="external/stg" name="platform/external/stg" clone-depth="1" revision="7e86d0cbaff17206dc9db71f85c99118234e5cd9" upstream="main" />
   <project remote="klee-blobs" path="prebuilts/kernel-build-tools" name="android_prebuilts_kernel_build_tools" revision="2c19c3a3f69c59325e9e57e5532a7716f7f7a796" clone-depth="1" upstream="bsp-klee-c-oss" />
   <project remote="aosp" path="prebuilts/clang/host/linux-x86" name="platform/prebuilts/clang/host/linux-x86" groups="ddk" clone-depth="1" revision="1e6d0e533e13c46e8fd848f04d6987ae019c1114" upstream="main-kernel-2027" />
-  <project remote="kaze" name="android_kernel" path="kernel-6.18" revision="ci/klee-c-oss-rust" clone-depth="1">
+  <project remote="kaze" name="android_kernel" path="kernel-6.18" revision="bsp-klee-c-oss" clone-depth="1">
     <linkfile src="bazel/constants.scl" dest="build.config.constants" />
   </project>
-  <project remote="kaze" name="android_kernel_device_modules" path="kernel_device_modules-6.18" revision="ci/klee-c-oss" clone-depth="1">
+  <project remote="kaze" name="android_kernel_device_modules" path="kernel_device_modules-6.18" revision="bsp-klee-c-oss" clone-depth="1">
     <linkfile src="build.config.mtk_kernel_device_modules" dest="build.config" />
   </project>
-  <project remote="kaze" name="android_vendor_mediatek_kernel_modules" path="vendor/mediatek/kernel_modules" revision="ci/klee-c-oss" clone-depth="1" />
+  <project remote="kaze" name="android_vendor_mediatek_kernel_modules" path="vendor/mediatek/kernel_modules" revision="bsp-klee-c-oss" clone-depth="1" />
 </manifest>

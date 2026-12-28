@@ -4,7 +4,7 @@ name: Fast klee 6.18 modules
 # Refuses when the change needs a full build. Saves no caches.
 on:
   push:
-    branches: [ci/klee-c-oss-rust]
+    branches: [kernel/bsp-klee-c-oss]
     paths: ['fast/**', .github/workflows/fast.yml]
 
 permissions:

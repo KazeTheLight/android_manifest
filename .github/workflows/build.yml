@@ -2,7 +2,7 @@ name: Build klee 6.18
 
 on:
   push:
-    branches: [ci/klee-c-oss-rust]
+    branches: [kernel/bsp-klee-c-oss]
     paths: [default.xml, .github/workflows/build.yml, 'patches/**']
   workflow_dispatch:
     inputs:
