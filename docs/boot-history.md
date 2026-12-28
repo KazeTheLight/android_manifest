@@ -10,7 +10,8 @@ The test builds v1 to v11 each got further than the one before. Commits are in `
 | v8 | The hang recorder fired, log lost | Reset through the watchdog. Proven | Reset through PSCI, see [debugging.md](debugging.md) |
 | v9 | CFI panic at 9.7 s in `mbraink_sched_process_exit` | Tracepoint got a new argument. Proven | `9926184e1e70` |
 | v10 | No crash, Android waits forever | KeyMint call into the TEE never returns. Likely the wrong FF-A receiver | `487358d04caa` |
-| v11 | **Boots** | | |
+| v11 | **Boots**, without Wi-Fi and Bluetooth | `modules.dep` without lines for `rfkill` and `bluetooth`. Proven | Packing, see [packaging.md](packaging.md) |
+| v12 | **Boots, Wi-Fi and Bluetooth work** | | |
 
 ## The bus hang at 0x1105000C
 

@@ -4,7 +4,6 @@
 
 | Topic | What we know |
 |---|---|
-| Wi-Fi, Bluetooth | The modules were never loaded because of `modules.dep`. Fixed in packing, not tried. The drivers have never run on 6.18 on this phone |
 | Speaker | `Awinic ... write data failed`: the amplifier driver cannot write to the DSP. Not in the 6.6 log. Sound itself was not tried |
 | Root | `su` is missing. Likely the KernelSU module in `init_boot` is the one for 6.6 |
 | `prng_seeder` | See below |

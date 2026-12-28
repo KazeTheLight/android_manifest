@@ -16,14 +16,15 @@ klee is the POCO X8 Pro / Redmi Turbo 5 (MediaTek MT6899). These notes cover the
 
 ## Status on 2026-12-28
 
-Android 17 (Halcyon 17.0) boots completely on 6.18.65, with SELinux enforcing and 493 modules loaded.
+Android 17 (Halcyon 17.0) boots completely on 6.18.65, with SELinux enforcing and 497 modules loaded.
 
 | Works | Detected, not tried | Does not work |
 |---|---|---|
-| Display 120 Hz, GPU, touch | 7 cameras | Wi-Fi and Bluetooth: cause found, fix not yet tried on the phone |
-| SIM and LTE | Vibration, NFC, GPS, IR | Root: the KernelSU module in `init_boot` is probably the one for 6.6 |
+| Display 120 Hz, GPU, touch | 7 cameras | Root: the KernelSU module in `init_boot` is probably the one for 6.6 |
+| SIM and LTE | Vibration, NFC, GPS, IR | |
 | Fingerprint, encryption | Speaker: new errors in the log | |
 | 46 sensors | | |
+| Wi-Fi, Bluetooth | | |
 
 The build that booted also had the patch in [debug/](debug). **A build from the branches alone has not been tried on a phone.** See `prng_seeder` in [open-issues.md](open-issues.md).
 

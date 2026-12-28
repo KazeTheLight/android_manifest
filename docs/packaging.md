@@ -18,7 +18,7 @@ Never needed for a kernel test, and dangerous: `dtbo`, `vbmeta`, `super`, `persi
 
 libmodprobe refuses a dependency that has no line of its own in `modules.dep`. `cfg80211` and `bluetooth` users in `vendor_dlkm` depend on `rfkill` and `bluetooth` in `system_dlkm`. Without lines for these two, exactly four modules were missing on the phone: `cfg80211`, `mac80211`, `wlan_drv_gen4m_6899`, `bt_drv_6899`.
 
-`pack/mpsim.py` in `ci/pack-6.18` follows the rules of libmodprobe. It predicted those four, and packing now stops when a listed module could not be loaded.
+`pack/mpsim.py` in `ci/pack-6.18` follows the rules of libmodprobe. It predicted those four, and with the two lines added all four load on the phone. Packing now stops when a listed module could not be loaded.
 
 ## Checks before flashing
 
