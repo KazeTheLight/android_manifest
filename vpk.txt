@@ -18,8 +18,8 @@ hbt_driver_cus
 hbt_driver
 met_drv_v3
 met_drv_v3/met_api
-mtkcam/imgsensor
 mtkcam/cam_cal/src_v4l2/custom
+mtkcam/imgsensor
 mtkcam/camsys
 mtkcam/ccusys
 mtkcam/mtk-ipesys-me
