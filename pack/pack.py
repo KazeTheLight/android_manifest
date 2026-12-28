@@ -1,3 +1,4 @@
+import glob
 import json,os,subprocess as S,shutil,sys,re,hashlib
 root=sys.argv[1]; J=json.load(open('lists.json')); path=J['path']; sets={k:set(v) for k,v in J['sets'].items()}
 sh=lambda *a,**k:S.run(a,check=True,capture_output=True,text=True,**k).stdout
@@ -39,6 +40,10 @@ def meta(part,d):
         if f.endswith('.ko'): shutil.copy(f'{b}/{f}',d)
     for f in('modules.alias','modules.softdep'): shutil.copy(f'{b}/{f}',d)
     open(d+'/modules.dep','w').write(''.join(f'{pre[part]}{fn[n]}:'+''.join(' '+where(part,x)+fn[x] for x in dep[n])+'\n' for n in sorted(sets[part])))
+    # libmodprobe refuses a dependency that has no line of its own, also one of system_dlkm
+    if part=='vendor_dlkm':
+        need={x for n in sets[part] for x in dep[n] if x not in sets[part]}
+        open(d+'/modules.dep','a').write(''.join(f'{where(part,n)}{fn[n]}:'+''.join(' '+where(part,x)+fn[x] for x in dep[n])+'\n' for n in sorted(need)))
     for k,v in J['load'].items():
         if k.startswith(part+'/'): open(d+'/'+k.split('/')[1],'w').write('\n'.join(v)+'\n')
 out='out'; shutil.rmtree(out,ignore_errors=True); os.makedirs(out+'/vb'); meta('vb',out+'/vb')
@@ -53,6 +58,10 @@ for p in UU:
     x=f'{W}/x_{p}'; S.run(['fsck.erofs',f'--extract={x}',f'{out}/{p}.img'],check=True,stdout=S.DEVNULL); S.run(['diff','-r',r,x],check=True)
     assert os.path.getsize(f'{out}/{p}.img')<={'vendor_dlkm':36634624,'system_dlkm':7221248}[p],p
     print(p,'modul',len(sets[p]),'ukuran',os.path.getsize(f'{out}/{p}.img'),'isi cocok setelah dibaca ulang')
+import mpsim
+for p,q in(('vb',out+'/vb'),('vendor_dlkm',W+'/x_vendor_dlkm/lib/modules'),('system_dlkm',W+'/x_system_dlkm/lib/modules')):
+    for l in glob.glob(q+'/modules.load*'):
+        n,f,b=mpsim.sim(q+'/modules.dep',l); print('Android modprobe',p,os.path.basename(l),n-len(f),'of',n); assert not f,(p,f,b)
 for k,v in J['load'].items():
     p=k.split('/')[0]; miss=[x for x in v if x.replace('-','_').removesuffix('.ko') not in sets[p]]; assert not miss,(k,miss)
 for p in sets:
