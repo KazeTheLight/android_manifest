@@ -1,0 +1,40 @@
+name: Build the 7.3 PR branches
+on:
+  push:
+    branches: [ci/pr-7.3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Prepare
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex build-essential libdw-dev libelf-dev libssl-dev lz4 xz-utils zlib1g-dev zstd cpio rsync kmod >/dev/null
+          mkdir -p ~/bin ~/klee && curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo
+          git config --global user.name ci && git config --global user.email ci@localhost && git config --global color.ui false
+      - name: Sync
+        run: |
+          cd ~/klee
+          ~/bin/repo init -q -u "https://github.com/$GITHUB_REPOSITORY" -b pr/klee-7.3 -m 7.3/default.xml --depth=1
+          # The PR branches instead of the branches they are meant for
+          sed -i "s|github.com/xiaomi-klee-devs|github.com/$GITHUB_REPOSITORY_OWNER|; s|revision=\"lineage-25.0\"|revision=\"pr/klee-7.3\"|" .repo/manifests/7.3/default.xml
+          ~/bin/repo sync -q -j4 --no-clone-bundle --no-tags
+          for d in kernel-7.3 kernel_device_modules-7.3 vendor/mediatek/kernel_modules; do git -C $d log -1 --format="$d %h %s"; done
+          df -h / | tail -1
+      - name: Kernel
+        run: cd ~/klee && .repo/manifests/7.3/build.sh kernel
+      - name: Device modules
+        run: cd ~/klee && .repo/manifests/7.3/build.sh device
+      - name: Vendor modules
+        run: cd ~/klee && .repo/manifests/7.3/build.sh vendor
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: ~/klee/out-7.3/log
+          if-no-files-found: ignore
