@@ -29,14 +29,12 @@ jobs:
           mkdir -p kernel-build-tools/linux_musl-x86
           curl -fsSL https://android.googlesource.com/kernel/prebuilts/build-tools/+archive/refs/heads/main-kernel-2026/linux_musl-x86.tar.gz | tar xz -C kernel-build-tools/linux_musl-x86
           kernel-build-tools/linux_musl-x86/bin/pahole --version
-      - name: Sources and patches
+      - name: Sources
         working-directory: /home/runner/k73
         run: |
-          git config --global user.name ci && git config --global user.email ci@localhost
-          get() { git clone -q --depth 1 -b experimental-7.3 "https://github.com/$GITHUB_REPOSITORY_OWNER/$1" "$2"
-                  zcat "patches/$2-73.patches.gz" | git -C "$2" am -q --whitespace=nowarn && git -C "$2" log -1 --format="$2 %h %s"; }
-          get android_kernel k & get android_kernel_device_modules klee-dm & get android_vendor_mediatek_kernel_modules klee-vm & wait
-          test "$(zcat patches/k-73.patches.gz | grep -c '^From [0-9a-f]\{40\}')" = "$(( $(git -C k rev-list --count HEAD) - 1 ))"
+          get() { git clone -q --depth 1 -b experimental-7.3 "https://github.com/$GITHUB_REPOSITORY_OWNER/$1" "$2" && git -C "$2" log -1 --format="$2 %h %s"; }
+          get android_kernel k & a=$!; get android_kernel_device_modules klee-dm & b=$!; get android_vendor_mediatek_kernel_modules klee-vm & c=$!
+          wait $a && wait $b && wait $c
       - name: Kernel
         run: cd ~/k73 && sed -i "s/-j8/-j$(nproc)/g" env.sh vmod.sh && bash bk.sh && test -f o/arch/arm64/boot/Image && tail -1 bk.log 2>/dev/null; grep -c "warning:" ~/k73/bk.make || true
       - name: Device modules

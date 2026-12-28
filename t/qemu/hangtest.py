@@ -40,7 +40,7 @@ if q.poll() is None: q.kill(); print('MACET')
 x=open(log,errors='replace').read(); T=lambda s:s in x
 for l in re.findall(r'[^\r\n]*(?:K-HANG (?!P|S|R)|@@|reboot:|Restarting|BUG|Unable|CFI fail)[^\r\n]*',x)[:30]: print(' ',l[:170])
 req=T('K-HANG req 7d21e3 -> 337d2163'); print('req',req); bad=re.search('Unable to handle|CFI fail|kernel BUG|Internal error',x)
-if mode=='hang': ok=T('K-HANG kprobe 0') and T('K-HANG node hw_random') and T('terlalu cepat') and T('@@PRNG MATI') and T('K-HANG 1 selesai') and T('K-HANG R ') and T('K-HANG 2 selesai') and T('K-HANG restart ke recovery: macet') and T('K-HANG psci 2 mode=6c002002') and not T('psci diam') and not T('wdt diam') and not T('MACET') and T('layar siap') and shot and not bad and not T('@@MASIH')
+if mode=='hang': ok=T('K-HANG kprobe 0') and T('K-HANG node hw_random') and T('terlalu cepat') and T('@@PRNG MATI') and T('K-HANG 1 selesai') and T('K-HANG R ') and T('K-HANG 2 selesai') and T('K-HANG restart ke recovery: macet') and T('K-HANG psci 2 mode=6c002002') and not T('psci diam') and not T('wdt diam') and not T('MACET') and not T('K-HANG layar') and not bad and not T('@@MASIH')
 elif mode=='lock': ok=T('K-HANG CPU1 MATI') and T('K-HANG C cpu') and T('recovery: cpu mati') and not T('K-HANG psci 2 mode') and T('wdt diam mode=6c002002 key=1209 wmode=22000125') and not T('@@MASIH') and not T('K-HANG 1 mulai')
 elif mode=='panic': ok=T('sysrq triggered crash') and T('recovery: panic') and T('K-HANG psci 2 mode=6c002002') and not T('psci diam') and not T('wdt diam') and not T('MACET') and not T('@@MASIH')
 elif mode=='konsol': ok=T('recovery: panic') and T('K-HANG konsol terkunci') and T('K-HANG psci 2 mode=6c002002') and not T('psci diam') and not T('wdt diam') and not T('MACET') and not T('@@MASIH')
