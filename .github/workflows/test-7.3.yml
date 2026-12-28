@@ -36,7 +36,7 @@ jobs:
           get android_kernel k & a=$!; get android_kernel_device_modules klee-dm & b=$!; get android_vendor_mediatek_kernel_modules klee-vm & c=$!
           wait $a && wait $b && wait $c
       - name: Kernel
-        run: cd ~/k73 && sed -i "s/-j8/-j$(nproc)/g" env.sh vmod.sh && bash bk.sh && test -f o/arch/arm64/boot/Image && tail -1 bk.log 2>/dev/null; grep -c "warning:" ~/k73/bk.make || true
+        run: set -e; cd ~/k73; sed -i "s/-j8/-j$(nproc)/g" env.sh vmod.sh && bash bk.sh && test -f o/arch/arm64/boot/Image; grep -c "warning:" ~/k73/bk.make || true
       - name: Device modules
         run: cd ~/k73 && bash mcfg.sh klee-dm/kernel/configs/klee.config; bash dmod.sh && test ! -s dm.err && test "$(find md -name '*.ko' | wc -l)" -ge 420
       - name: Vendor modules
