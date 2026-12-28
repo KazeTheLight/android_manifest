@@ -17,7 +17,9 @@ STEP=${1:-all}
 die() { echo "error: $*" >&2; exit 1; }
 say() { echo "[$(date +%H:%M:%S)] $*"; }
 for d in "$KERNEL" "$DM" "$TOP/$VENDOR"; do [ -d "$d" ] || die "$d is missing, run repo sync first"; done
-mkdir -p "$OUT"/{kernel,modules,device,vendor,log}
+mkdir -p "$OUT"/{kernel,modules,device,vendor-modules,log,vendor}
+# The vendor Makefiles look for each other in $(OUT_DIR)/../vendor/mediatek.
+ln -sfn "$TOP/vendor/mediatek" "$OUT/vendor/mediatek"
 
 if [ ! -x "$TC/bin/clang" ]; then
 	say "fetching $LLVM_VER"
@@ -79,14 +81,14 @@ build_vendor() {
 	local sym=$OUT/device/Module.symvers p log dir
 	say "vendor modules"
 	while read -r p; do
-		log=$OUT/log/vendor-${p//\//_}.log; mkdir -p "$OUT/vendor/$p"
+		log=$OUT/log/vendor-${p//\//_}.log; mkdir -p "$OUT/vendor-modules/$p"
 		if grep -qE '^modules\b|^include .*/Makefile$' "$VENDOR/$p/Makefile" 2>/dev/null; then dir=$VENDOR/$p; else dir=$KERNEL; fi
 		DEVICE_MODULES_DIR=kernel_device_modules-7.3 DEVICE_MODULES_REL_DIR=../kernel_device_modules-7.3 \
 		KCONFIG_EXT_PREFIX=$DM/ GIT_DIR=/nonexistent EXTRA_SYMBOLS="$sym" KBUILD_EXTRA_SYMBOLS="$sym" \
-		make -C "$dir" KERNEL_SRC="$KERNEL" O="$OUT/modules" OUT_DIR="$OUT/modules" M="../$VENDOR/$p" MO="$OUT/vendor/$p" \
+		make -C "$dir" KERNEL_SRC="$KERNEL" O="$OUT/modules" OUT_DIR="$OUT/modules" M="../$VENDOR/$p" MO="$OUT/vendor-modules/$p" \
 			"${VARS[@]}" DEVICE_MODULES_PATH="$DM" DEVCIE_MODULES_INCLUDE="-I$DM/include" -j"$JOBS" modules > "$log" 2>&1 || fail "$log"
-		if [ -f "$OUT/vendor/$p/Module.symvers" ]; then
-			cp "$OUT/vendor/$p/Module.symvers" "$VENDOR/$p/"; sym="$sym $OUT/vendor/$p/Module.symvers"
+		if [ -f "$OUT/vendor-modules/$p/Module.symvers" ]; then
+			cp "$OUT/vendor-modules/$p/Module.symvers" "$VENDOR/$p/"; sym="$sym $OUT/vendor-modules/$p/Module.symvers"
 		fi
 	done < "$HERE/vendor-modules.txt"
 }
@@ -96,4 +98,4 @@ all) build_kernel; build_device; build_vendor ;;
 kernel|device|vendor) "build_$STEP" ;;
 *) die "unknown step $STEP" ;;
 esac
-say "done: $(find "$OUT"/{kernel,modules,device,vendor} -name '*.ko' | wc -l) modules, image in $OUT/kernel/arch/arm64/boot"
+say "done: $(find "$OUT"/{kernel,modules,device,vendor-modules} -name '*.ko' | wc -l) modules, image in $OUT/kernel/arch/arm64/boot"
