@@ -29,3 +29,7 @@ Then every built artifacts are available at:
 ```
 out/dist/
 ```
+
+Linux 7.3
+---------
+The 7.3 tree has its own manifest and build script: [7.3/](7.3/README.md).
