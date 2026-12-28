@@ -29,3 +29,7 @@ Then every built artifacts are available at:
 ```
 out/dist/
 ```
+
+Notes on the 6.18 port
+----------------------
+What we learned about running Linux 6.18 on klee, what works, and what does not: [docs/](docs/README.md).
