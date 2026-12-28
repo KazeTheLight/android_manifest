@@ -20,11 +20,12 @@ Android 17 (Halcyon 17.0) boots completely on 6.18.65, with SELinux enforcing an
 
 | Works | Detected, not tried | Does not work |
 |---|---|---|
-| Display 120 Hz, GPU, touch | 7 cameras | Root: the KernelSU module in `init_boot` is probably the one for 6.6 |
+| Display 120 Hz, GPU, touch | 7 cameras | |
 | SIM and LTE | Vibration, NFC, GPS, IR | |
 | Fingerprint, encryption | Speaker: new errors in the log | |
 | 46 sensors | | |
 | Wi-Fi, Bluetooth | | |
+| Root (KowSU, see [packaging.md](packaging.md)) | | |
 
 The build that booted also had the patch in [debug/](debug). **A build from the branches alone has not been tried on a phone.** See `prng_seeder` in [open-issues.md](open-issues.md).
 

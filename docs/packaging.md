@@ -20,6 +20,15 @@ libmodprobe refuses a dependency that has no line of its own in `modules.dep`. `
 
 `pack/mpsim.py` in `ci/pack-6.18` follows the rules of libmodprobe. It predicted those four, and with the two lines added all four load on the phone. Packing now stops when a listed module could not be loaded.
 
+## Root
+
+KernelSU works as a module in `init_boot`. Tried on the phone: KowSU 32805 with the module `android17-6.18-kg6`.
+
+- **Choose `kg6`, not `kg5`.** `kg5` is for 6.18.32. It takes the current task from another register (`SP_EL0`, this kernel uses `TPIDRRO_EL0`) and has other offsets.
+- `kg6` was compared with the same source built against this kernel: every type hash is equal, and the larger `task_struct` and LSM table of klee do not matter.
+- The loader adapts the version of the module to the kernel, so a wrong module is loaded instead of refused.
+- Patch the original `init_boot` of the ROM. When going back to 6.6, `init_boot` has to go back as well.
+
 ## Checks before flashing
 
 1. No missing symbols and no CRC mismatch between the modules and the `Image`.

@@ -5,7 +5,6 @@
 | Topic | What we know |
 |---|---|
 | Speaker | `Awinic ... write data failed`: the amplifier driver cannot write to the DSP. Not in the 6.6 log. Sound itself was not tried |
-| Root | `su` is missing. Likely the KernelSU module in `init_boot` is the one for 6.6 |
 | `prng_seeder` | See below |
 | v2 to v6 | Which fix ended the early hang was never isolated |
 | Performance modules | `fpsgo`, `game`, `pgboost` and others are left out |
