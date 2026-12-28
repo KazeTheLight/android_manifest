@@ -1,0 +1,91 @@
+name: Build and test klee 7.3
+on:
+  push:
+    branches: [ci/qemu-7.3]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: ci}
+      - name: Prepare
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          mkdir -p ~/k73/pre && cp -r ci/. ~/k73/ && rm -rf ~/k73/.git
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex build-essential libdw-dev libelf-dev libssl-dev lz4 xz-utils zlib1g-dev zstd cpio rsync kmod device-tree-compiler >/dev/null
+          df -h / | tail -1
+      - name: Toolchain
+        working-directory: /home/runner/k73/pre
+        run: |
+          f=llvm-23.1.8-rust-1.100.1-x86_64.tar.xz
+          curl -fsSLO https://mirrors.edge.kernel.org/pub/tools/llvm/rust/files/$f
+          echo "92b35c974e4c019b867cecf157789bf8b36d64ab593d66621ab3ef0599e16d56  $f" | sha256sum -c
+          tar xJf $f && rm $f
+          mkdir -p kernel-build-tools/linux_musl-x86
+          curl -fsSL https://android.googlesource.com/kernel/prebuilts/build-tools/+archive/refs/heads/main-kernel-2026/linux_musl-x86.tar.gz | tar xz -C kernel-build-tools/linux_musl-x86
+          kernel-build-tools/linux_musl-x86/bin/pahole --version
+      - name: Sources and patches
+        working-directory: /home/runner/k73
+        run: |
+          git config --global user.name ci && git config --global user.email ci@localhost
+          get() { git clone -q --depth 1 -b experimental-7.3 "https://github.com/$GITHUB_REPOSITORY_OWNER/$1" "$2"
+                  zcat "patches/$2-73.patches.gz" | git -C "$2" am -q --whitespace=nowarn && git -C "$2" log -1 --format="$2 %h %s"; }
+          get android_kernel k & get android_kernel_device_modules klee-dm & get android_vendor_mediatek_kernel_modules klee-vm & wait
+          test "$(zcat patches/k-73.patches.gz | grep -c '^From [0-9a-f]\{40\}')" = "$(( $(git -C k rev-list --count HEAD) - 1 ))"
+      - name: Kernel
+        run: cd ~/k73 && sed -i "s/-j8/-j$(nproc)/g" env.sh vmod.sh && bash bk.sh && test -f o/arch/arm64/boot/Image && tail -1 bk.log 2>/dev/null; grep -c "warning:" ~/k73/bk.make || true
+      - name: Device modules
+        run: cd ~/k73 && bash mcfg.sh klee-dm/kernel/configs/klee.config; bash dmod.sh && test ! -s dm.err && test "$(find md -name '*.ko' | wc -l)" -ge 420
+      - name: Vendor modules
+        run: cd ~/k73 && bash vmod.sh | tee vmod.txt && ! grep -vE "rc=0|^@@" vmod.txt
+      - name: Pack and check
+        run: |
+          cd ~/k73 && bash t/setup.sh | tail -1 && python3 art73.py && bash kemas.sh; cat t/out-pack.txt
+          grep -q '^RC 0' t/out-pack.txt
+          cat t/out-tpcek.txt t/out-tpsrc.txt | grep -E "BEDA|pasangan"
+          ! grep BEDA t/out-tpcek.txt t/out-tpsrc.txt | grep -v ' met.ko '
+          find t/art -name '*.ko' -exec aarch64-linux-gnu-strip --strip-debug {} +
+      - uses: actions/upload-artifact@v4
+        with: {name: klee-7.3-pack, path: /home/runner/k73/t/pack/out, retention-days: 14}
+      - uses: actions/upload-artifact@v4
+        with: {name: klee-7.3-test-input, path: /home/runner/k73/t/art, retention-days: 3}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            /home/runner/k73/*.make
+            /home/runner/k73/dm.err
+            /home/runner/k73/vlog
+            /home/runner/k73/t/out-*.txt
+          if-no-files-found: ignore
+  qemu:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [base, modules, fh, hang, recovery, fastbootd, panic, oops, lock, konsol]
+    name: qemu ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: klee-7.3-test-input, path: t/art}
+      - run: sudo apt-get install -y -qq device-tree-compiler >/dev/null; bash t/setup.sh | tail -1
+      - name: Run
+        run: bash uji.sh ${{ matrix.mode }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: log-${{ matrix.mode }}
+          path: |
+            t/q-*/log-*.txt
+            t/out-*
+          retention-days: 14
+          if-no-files-found: ignore

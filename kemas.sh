@@ -1,0 +1,1 @@
+cd ~/k73/t/pack; rm -f ../../kemas.done; sudo env PATH="/opt/kt/bin:$PATH" python3 pack.py ../art > ../out-pack.txt 2>&1; echo "RC $?" >> ../out-pack.txt; sudo chmod -R a+rX out w; cd ..; python3 ../tpcek.py > out-tpcek.txt 2>&1; python3 ../tpsrc.py > out-tpsrc.txt 2>&1; touch ../kemas.done

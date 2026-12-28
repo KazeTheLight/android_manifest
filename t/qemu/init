@@ -1,0 +1,31 @@
+#!/bin/sh
+export PATH=/bin
+mount -t proc p /proc; mount -t sysfs s /sys
+# the 7.3 GKI has no devtmpfs; Android's ueventd makes the nodes itself
+nod(){ find /sys/devices /sys/class/misc/ -name dev 2>/dev/null | while read d; do
+  n=$(sed -n 's/^DEVNAME=//p' ${d%dev}uevent); [ -n "$n" ] || continue; [ -e /dev/$n ] && continue; mkdir -p /dev/$(dirname $n)
+  t=c; [ -e ${d%dev}queue ] || [ -e ${d%dev}partition ] && t=b; mknod /dev/$n $t $(tr : ' ' < $d); done; }
+mount -t devtmpfs d /dev 2>/dev/null || { mount -t tmpfs d /dev; mknod /dev/console c 5 1; mknod /dev/null c 1 3; nod; }
+exec >/dev/console 2>&1
+echo 7 > /proc/sys/kernel/printk
+echo "@@BOOT $(uname -r)"
+/test && echo "@@ASHMEM PASS" || echo "@@ASHMEM FAIL"
+mkdir -p /binderfs; mount -t binder b /binderfs && ls /binderfs && echo "@@BINDERFS PASS" || echo "@@BINDERFS FAIL"
+if modprobe zram; then
+  [ -e /dev/zram0 ] || nod
+  echo 64M > /sys/block/zram0/disksize && dd if=/bin/busybox of=/dev/zram0 bs=4k count=256 2>/dev/null && sync
+  a=$(dd if=/bin/busybox bs=4k count=256 2>/dev/null | md5sum); echo 3 > /proc/sys/vm/drop_caches
+  b=$(dd if=/dev/zram0 bs=4k count=256 2>/dev/null | md5sum)
+  [ "$a" = "$b" ] && echo "@@ZRAM PASS" || echo "@@ZRAM FAIL"
+else echo "@@ZRAM FAIL"; fi
+if [ -f /order ]; then
+  [ -f /tolerant ] && echo 0 > /proc/sys/kernel/panic_on_oops
+  while read m; do
+    echo "@@LOAD $m"; f=/tmp/$m; i=0
+    ( modprobe $m > $f.e 2>&1; echo $? > $f.r ) &
+    while [ ! -s $f.r ] && [ $i -lt 160 ]; do usleep 50000; i=$((i+1)); done
+    if [ ! -s $f.r ]; then echo "@@HANG $m"; elif [ "$(cat $f.r)" != 0 ]; then echo "@@ERR $m $(cat $f.e | tr '\n' ' ')"; fi
+  done < /order
+  sleep 5; echo "@@LOADED $(wc -l < /proc/modules)"
+fi
+echo "@@END"; sync; poweroff -f
