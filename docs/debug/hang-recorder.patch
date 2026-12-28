@@ -1,5 +1,5 @@
 TEST BUILDS ONLY. Hang recorder and trace of the calls into the TEE for klee on 6.18.
-Applies to android_kernel_device_modules, branch bsp-klee-c-oss at bb37bd20e849.
+Applies to android_kernel_device_modules, branch bsp-klee-c-oss at 5dd388f460cd.
 See ../debugging.md. The texts it prints are Indonesian: macet = stuck, mati = dead,
 siap = ready, restart ke recovery = restarting to recovery.
 

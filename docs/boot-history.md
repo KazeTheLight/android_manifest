@@ -4,12 +4,12 @@ The test builds v1 to v11 each got further than the one before. Commits are in `
 
 | Build | What the phone did | Cause | Fix |
 |---|---|---|---|
-| v1 | Panic at 7.4 s in `sspm_plt_init` | SCMI core refuses vendor protocol 0x80 without a `vendor_id`, so `get_scmi_tinysys_info()` is NULL. Proven | `00b2357d4ea6`, `f2cd0cfd102e` |
-| v2 to v6 | Hang at the logo, no adb | Not isolated. Several real bugs, see below | `a89c75a40a43` and others |
-| v7 | Hardware reset about 43 s after power on | Bus read of `0x1105000C` never answered. Proven | `695223890115` |
+| v1 | Panic at 7.4 s in `sspm_plt_init` | SCMI core refuses vendor protocol 0x80 without a `vendor_id`, so `get_scmi_tinysys_info()` is NULL. Proven | `c701bf334ae3`, `1a5b0c014c07` |
+| v2 to v6 | Hang at the logo, no adb | Not isolated. Several real bugs, see below | `d605039d3f49` and others |
+| v7 | Hardware reset about 43 s after power on | Bus read of `0x1105000C` never answered. Proven | `b18ac911feaf` |
 | v8 | The hang recorder fired, log lost | Reset through the watchdog. Proven | Reset through PSCI, see [debugging.md](debugging.md) |
-| v9 | CFI panic at 9.7 s in `mbraink_sched_process_exit` | Tracepoint got a new argument. Proven | `9926184e1e70` |
-| v10 | No crash, Android waits forever | KeyMint call into the TEE never returns. Likely the wrong FF-A receiver | `487358d04caa` |
+| v9 | CFI panic at 9.7 s in `mbraink_sched_process_exit` | Tracepoint got a new argument. Proven | `2c4795e79ce1` |
+| v10 | No crash, Android waits forever | KeyMint call into the TEE never returns. Likely the wrong FF-A receiver | `af4c0e4ed23f` |
 | v11 | **Boots**, without Wi-Fi and Bluetooth | `modules.dep` without lines for `rfkill` and `bluetooth`. Proven | Packing, see [packaging.md](packaging.md) |
 | v12 | **Boots, Wi-Fi and Bluetooth work** | | |
 
@@ -36,7 +36,7 @@ init -> vdc -> vold, keystore2 -> KeyMint HAL -> mitee.ko -> MiTEE
 
 Proof of the bug: the offsets in the machine code of both modules. Proof of the fix: with it, shares go to partition `0x8001` and return 0. That this alone caused the hang is likely, not proven, because v11 also restarted `prng_seeder`.
 
-`gz_main_mod.ko` had the same mistake in the other direction (`bb37bd20e849`).
+`gz_main_mod.ko` had the same mistake in the other direction (`5dd388f460cd`).
 
 ## Real bugs fixed on the way
 
@@ -44,18 +44,18 @@ None of these is proven to have stopped a boot. All were found in the source of 
 
 | Area | Problem | Commit |
 |---|---|---|
-| Scheduler | Vendor balancing moves tasks that are `sched_delayed` or blocked | `a89c75a40a43`, `eccf10e43c44` |
-| Scheduler | `migrate_tasks()` spins with interrupts off | `091d4d2ca334` |
-| task_turbo | Renice under the rwsem `wait_lock`, reverse lock order of proxy execution | `7370e023ced5` |
-| IOMMU | Setup of the APU IOMMU is lost because the APU is still off | `a543a2511d9d` |
-| APU | Failed firmware boot reported as success, APU stays powered | `f99c73130b34`, `fdd4478b4979` |
-| Charger | `smart_chg` sized by the pointer, written past its end on every boot | `c42c2f6fea2c` |
-| VCP | A firmware crash panics the kernel | `3a77b55fffb5` |
-| Audio | 29 DAI links with both `playback_only` and `capture_only`: whole card refused | `15c49746355a` |
-| Video, JPEG, MML | ioctl handlers use a file handle that is now NULL | `44e96e67b9b0`, `363890cdd9ca`, `71e8e74397ff` |
-| Heaps | Buffer dump follows the private data of other exporters | `84a31686e036` |
+| Scheduler | Vendor balancing moves tasks that are `sched_delayed` or blocked | `d605039d3f49`, `48471ba7b598` |
+| Scheduler | `migrate_tasks()` spins with interrupts off | `6d762b152a5c` |
+| task_turbo | Renice under the rwsem `wait_lock`, reverse lock order of proxy execution | `869bf221d265` |
+| IOMMU | Setup of the APU IOMMU is lost because the APU is still off | `2a6810f6199c` |
+| APU | Failed firmware boot reported as success, APU stays powered | `a82919b92c85`, `73d212d241ed` |
+| Charger | `smart_chg` sized by the pointer, written past its end on every boot | `c33f2feed36f` |
+| VCP | A firmware crash panics the kernel | `288eb0de3a4b` |
+| Audio | 29 DAI links with both `playback_only` and `capture_only`: whole card refused | `280a34fbf058` |
+| Video, JPEG, MML | ioctl handlers use a file handle that is now NULL | `00c1f99405b1`, `3169c97817fe`, `d83df1af2fd3` |
+| Heaps | Buffer dump follows the private data of other exporters | `4ef5b6bb5f42` |
 
-In `android_kernel`: `8a74dce57e81` (SELinux `firmware_load`), `870cdffdcd00` (baseband_guard not counted in `MAX_LSM_COUNT`, so the bpf LSM got no slot).
+In `android_kernel`: `8b3ca17c28a6` (SELinux `firmware_load`), `baab2634f9df` (baseband_guard not counted in `MAX_LSM_COUNT`, so the bpf LSM got no slot).
 
 ## Suspects that were cleared
 

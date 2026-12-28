@@ -27,7 +27,7 @@ prng_seeder: Hanging forever because setup failed: Timed out opening hwrng /dev/
 - Leave out everything in `debug/`.
 - `aee_exception_reboot` was disabled in `mrdump_panic.c` for debugging. Turn it back on.
 - Decide about `sched_proxy_exec=0`.
-- Compile and try `afs_common_utils` (`3e0f1b02977f` of the vendor modules). It was not compiled.
+- Compile and try `afs_common_utils` (`2a56878bbb67` of the vendor modules). It was not compiled.
 
 ## Known bugs with a reference, not ported
 
@@ -35,9 +35,9 @@ prng_seeder: Hanging forever because setup failed: Timed out opening hwrng /dev/
 
 | Area | Reference |
 |---|---|
-| Mali r49p1: three workers created with `kthread_create_worker` | same class as `cfc240a8d2a6` |
+| Mali r49p1: three workers created with `kthread_create_worker` | same class as `5ea24e59538f` |
 | `met`: two pm_qos probes with an old prototype, only when MET profiles | X6871 vendor modules `d500e72bea0b` |
-| mtk-aie: NULL `fh` in ioctl handlers | same class as `44e96e67b9b0` |
+| mtk-aie: NULL `fh` in ioctl handlers | same class as `00c1f99405b1` |
 | i2c | X6871 `3140c1056770` |
 | rtc | X6871 `01c9b00bcb13` |
 | eccci | X6871 `4f846092acbb` |
