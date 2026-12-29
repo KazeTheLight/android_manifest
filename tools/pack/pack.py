@@ -53,10 +53,13 @@ for p in UU:
     for f in('fs_config_dirs','fs_config_files'): open(r+'/etc/'+f,'w').close()
     for d,ds,fs in os.walk(r):
         for x,m in[(d,0o755)]+[(d+'/'+f,0o644) for f in fs]:
-            os.chmod(x,m); l='system_dlkm_file' if p[0]=='s' else 'vendor_configs_file' if x.startswith(r+'/etc') else 'vendor_file'; os.setxattr(x,'security.selinux',f'u:object_r:{l}:s0'.encode()+b'\0')
-    S.run(['mkfs.erofs','-zlz4hc','-T1230768000','-U',UU[p],'--all-root',f'{out}/{p}.img',r],check=True,stdout=S.DEVNULL)
+            os.chmod(x,m)
+    # The labels come from a file, so that this also works without root. The last match counts.
+    l='system_dlkm_file' if p[0]=='s' else 'vendor_file'; open(f'{W}/fc_{p}','w').write(f'(/.*)? u:object_r:{l}:s0\n'+('' if p[0]=='s' else '/etc(/.*)? u:object_r:vendor_configs_file:s0\n'))
+    S.run(['mkfs.erofs','-zlz4hc,12',*(['-C16384'] if p[0]=='s' else []),'-T1230768000','-U',UU[p],'--all-root',f'--file-contexts={W}/fc_{p}',f'{out}/{p}.img',r],check=True,stdout=S.DEVNULL)
     x=f'{W}/x_{p}'; S.run(['fsck.erofs',f'--extract={x}',f'{out}/{p}.img'],check=True,stdout=S.DEVNULL); S.run(['diff','-r',r,x],check=True)
-    assert os.path.getsize(f'{out}/{p}.img')<={'vendor_dlkm':36634624,'system_dlkm':7221248}[p],p
+    # the partitions of the phone; the sideload zip cannot resize them
+    assert os.path.getsize(f'{out}/{p}.img')<={'vendor_dlkm':34439168,'system_dlkm':3080192}[p],p
     print(p,'modul',len(sets[p]),'ukuran',os.path.getsize(f'{out}/{p}.img'),'isi cocok setelah dibaca ulang')
 import mpsim
 for p,q in(('vb',out+'/vb'),('vendor_dlkm',W+'/x_vendor_dlkm/lib/modules'),('system_dlkm',W+'/x_system_dlkm/lib/modules')):
