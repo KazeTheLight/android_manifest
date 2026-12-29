@@ -1,0 +1,17 @@
+name: Tools for the sideload zip
+on:
+  push:
+    branches: [experimental-7.4, 'ci/7.4-*']
+    paths: ['tools/sideload/**', '.github/workflows/sideload-tools.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  arm64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/sideload/build-tools.sh ~/tools
+      - uses: actions/upload-artifact@v4
+        with: {name: sideload-tools-arm64, path: ~/tools, retention-days: 14}

@@ -2,7 +2,7 @@
 # build-tools.sh OUTDIR : static arm64 buka and mkfs.erofs for the sideload zip. Needs Ubuntu 24.04 and sudo.
 # The versions matter: another liblz4 or mkfs.erofs gives other bytes, and the zip then refuses to install.
 set -e; HERE=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1"; OUT=$(realpath "$1"); X=aarch64-linux-gnu; W=$(mktemp -d); cd "$W"
-sudo apt-get install -y -qq gcc-$X autoconf automake libtool pkg-config git >/dev/null
+sudo apt-get update -qq; sudo apt-get install -y -qq gcc-$X autoconf automake libtool pkg-config git >/dev/null
 echo 'deb [arch=arm64 signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] http://ports.ubuntu.com/ubuntu-ports noble main universe' | sudo tee /etc/apt/sources.list.d/ports.list >/dev/null
 sudo dpkg --add-architecture arm64; sudo apt-get update -qq 2>&1 | grep -i ports || true
 apt-get download -qq liblz4-dev:arm64=1.9.4-1build1.1 liblzma-dev:arm64 libselinux1-dev:arm64 libsepol-dev:arm64 libpcre2-dev:arm64 uuid-dev:arm64 zlib1g-dev:arm64 2>/dev/null || apt-get download -qq liblz4-dev:arm64 liblzma-dev:arm64 libselinux1-dev:arm64 libsepol-dev:arm64 libpcre2-dev:arm64 uuid-dev:arm64 zlib1g-dev:arm64

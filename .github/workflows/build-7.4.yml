@@ -2,19 +2,11 @@ name: Build and test klee 7.4
 on:
   push:
     branches: [experimental-7.4, ci/7.4-optimize, ci/7.4-ccache, ci/7.4-v3]
-    paths: ['7.4/**', 'tools/**', '.github/**']
+    paths: ['7.4/**', 'tools/**', '!tools/sideload/**', '.github/workflows/build-7.4.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  sideload-tools:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: bash tools/sideload/build-tools.sh ~/tools
-      - uses: actions/upload-artifact@v4
-        with: {name: sideload-tools-arm64, path: ~/tools, retention-days: 14}
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
