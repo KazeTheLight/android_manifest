@@ -1,12 +1,5 @@
-From 46581eba1177b3d7da0d5ef2de116c76b9127db4 Mon Sep 17 00:00:00 2001
-From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
-Date: Mon, 28 Dec 2026 08:22:31 +0000
 Subject: [PATCH] ANDROID: mm: Export memblock_end_of_DRAM for the block tag
- driver
-
----
- mm/memblock.c | 1 +
- 1 file changed, 1 insertion(+)
+Commit: 46581eba1177
 
 diff --git a/mm/memblock.c b/mm/memblock.c
 index 37e6abfcf4e30..7ab9d7b1c6401 100644

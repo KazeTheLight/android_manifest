@@ -1,11 +1,5 @@
-From 7ce7bf9b90c218e5ab1b19c75a03b2ec74d45ff8 Mon Sep 17 00:00:00 2001
-From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
-Date: Mon, 28 Dec 2026 08:38:05 +0000
 Subject: [PATCH] interconnect: debugfs: replace writable string helper
-
----
- drivers/interconnect/debugfs-client.c | 81 +++++++++++++++++++++------
- 1 file changed, 64 insertions(+), 17 deletions(-)
+Commit: 7ce7bf9b90c2
 
 diff --git a/drivers/interconnect/debugfs-client.c b/drivers/interconnect/debugfs-client.c
 index 78291bba8a5cc..1501778e29c4b 100644

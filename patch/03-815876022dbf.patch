@@ -1,52 +1,5 @@
-From 815876022dbf75f3325819148e253412403a341e Mon Sep 17 00:00:00 2001
-From: kylieeXD <khayloaftck@gmail.com>
-Date: Wed, 2 Dec 2026 22:43:05 +0700
 Subject: [PATCH] hrtimer: restore hrtimer_init() compatibility for legacy
- modules
-
-Linux 6.18 replaced hrtimer_init() with hrtimer_setup(), which requires the
-callback at setup time. Many legacy vendor modules still call hrtimer_init()
-and assign timer->function afterwards.
-
-Provide static inline wrappers that install hrtimer_dummy_timeout(); the
-legacy callers overwrite the callback before starting the timer. This keeps
-6.18 semantics while avoiding a tree-wide vendor rewrite.
-
-Change-Id: I8406416428182c3d18eb76e5bd976fd1ebbe6a4d
-Signed-off-by: kylieeXD <khayloaftck@gmail.com>
----
-
-diff --git a/include/linux/hrtimer.h b/include/linux/hrtimer.h
-index 906f47b1f135..abfaf985c00d 100644
---- a/include/linux/hrtimer.h
-+++ b/include/linux/hrtimer.h
-@@ -236,6 +236,24 @@ extern void hrtimer_setup_on_stack(struct hrtimer *timer,
- extern void hrtimer_setup_sleeper_on_stack(struct hrtimer_sleeper *sl, clockid_t clock_id,
- 					   enum hrtimer_mode mode);
-
-+/*
-+ * Compatibility for legacy external modules which still call hrtimer_init()
-+ * and assign timer->function afterwards.  hrtimer_setup() requires the
-+ * callback at setup time, so install a safe dummy callback here; legacy code
-+ * overwrites it before starting the timer.
-+ */
-+static inline void hrtimer_init(struct hrtimer *timer, clockid_t clock_id,
-+				enum hrtimer_mode mode)
-+{
-+	hrtimer_setup(timer, hrtimer_dummy_timeout, clock_id, mode);
-+}
-+
-+static inline void hrtimer_init_on_stack(struct hrtimer *timer, clockid_t clock_id,
-+					 enum hrtimer_mode mode)
-+{
-+	hrtimer_setup_on_stack(timer, hrtimer_dummy_timeout, clock_id, mode);
-+}
-+
- #ifdef CONFIG_DEBUG_OBJECTS_TIMERS
- extern void destroy_hrtimer_on_stack(struct hrtimer *timer);
----
- include/linux/hrtimer.h | 18 ++++++++++++++++++
- 1 file changed, 18 insertions(+)
+Commit: 815876022dbf
 
 diff --git a/include/linux/hrtimer.h b/include/linux/hrtimer.h
 index 1877beb81d5c2..fbcad6c86fed8 100644

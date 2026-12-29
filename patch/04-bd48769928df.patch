@@ -1,28 +1,5 @@
-From bd48769928dfbe3700e7e7c4adc34e53e009eeb6 Mon Sep 17 00:00:00 2001
-From: kylieeXD <khayloaftck@gmail.com>
-Date: Fri, 4 Dec 2026 10:20:55 +0700
 Subject: [PATCH] kernfs: export kernfs_get_parent
-
-mi_thermal_interface.ko walks up from the kernel kobject to find its parent node. The helper is no longer exported in 6.18.
-
-Change-Id: Iebb092a54a2600a96bf869ccbf73be4915caf58f
-Signed-off-by: kylieeXD <khayloaftck@gmail.com>
----
-
-diff --git a/fs/kernfs/dir.c b/fs/kernfs/dir.c
-index 9aaf8c43e9e3..b4cf2a5f8242 100644
---- a/fs/kernfs/dir.c
-+++ b/fs/kernfs/dir.c
-@@ -305,6 +305,7 @@ struct kernfs_node *kernfs_get_parent(struct kernfs_node *kn)
-
- 	return parent;
- }
-+EXPORT_SYMBOL_GPL(kernfs_get_parent);
-
- /**
----
- fs/kernfs/dir.c | 1 +
- 1 file changed, 1 insertion(+)
+Commit: bd48769928df
 
 diff --git a/fs/kernfs/dir.c b/fs/kernfs/dir.c
 index f97bcfce2212c..66ffcc7240b00 100644

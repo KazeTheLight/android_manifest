@@ -1,16 +1,5 @@
-From c2f02c2cf888c36bc4a8e03f79daa050740c05af Mon Sep 17 00:00:00 2001
-From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
-Date: Mon, 28 Dec 2026 08:06:23 +0000
 Subject: [PATCH] klee: Help vendor modules on 7.3
-
-Export _text for kaslr_offset(), keep the old names of the timer functions,
-and do not warn about missing prototypes in external modules.
----
- arch/arm64/mm/mmu.c    |  2 ++
- include/linux/string.h | 17 +++++++++++++++++
- include/linux/timer.h  |  4 ++++
- scripts/Makefile.warn  |  7 +++++++
- 4 files changed, 30 insertions(+)
+Commit: c2f02c2cf888
 
 diff --git a/arch/arm64/mm/mmu.c b/arch/arm64/mm/mmu.c
 index d4384131e10d8..fac99401d6995 100644

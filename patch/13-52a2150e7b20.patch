@@ -1,17 +1,5 @@
-From 52a2150e7b202aeb0d23020c3cad907a1b3c42b8 Mon Sep 17 00:00:00 2001
-From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
-Date: Mon, 28 Dec 2026 13:48:00 +0000
 Subject: [PATCH] hwrng: Seed the random pool from the firmware before init
-
-The phone has no seed from the CPU or the bootloader, so /init waited 3.3
-seconds for the kernel to collect timer jitter. The firmware offers a
-hardware generator, but its driver is a module that is loaded later. Read
-it once at boot. Bad or repeated data is not used.
----
- drivers/char/hw_random/Makefile        |  3 ++
- drivers/char/hw_random/sec-rng-early.c | 65 ++++++++++++++++++++++++++
- 2 files changed, 68 insertions(+)
- create mode 100644 drivers/char/hw_random/sec-rng-early.c
+Commit: 52a2150e7b20
 
 diff --git a/drivers/char/hw_random/Makefile b/drivers/char/hw_random/Makefile
 index 8fce2aa6cf7d0..0402021647f9b 100644

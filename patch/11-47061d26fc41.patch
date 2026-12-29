@@ -1,12 +1,5 @@
-From 47061d26fc41a023152779584b504c339b9ebe67 Mon Sep 17 00:00:00 2001
-From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
-Date: Mon, 28 Dec 2026 08:45:12 +0000
 Subject: [PATCH] scsi: ufs: core: Leave the device LUN of a foreign UFS core
- alone
-
----
- drivers/ufs/core/ufshcd.c | 3 +++
- 1 file changed, 3 insertions(+)
+Commit: 47061d26fc41
 
 diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
 index 8c7e42501511d..360d3516c8def 100644

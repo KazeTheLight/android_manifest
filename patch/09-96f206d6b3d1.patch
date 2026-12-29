@@ -1,11 +1,5 @@
-From 96f206d6b3d1a051fd392e71c7f6e35e1ec35fb8 Mon Sep 17 00:00:00 2001
-From: Rama Bondan Prakoso <ramanarubp@gmail.com>
-Date: Mon, 28 Dec 2026 08:31:21 +0000
 Subject: [PATCH] selinux: skip firmware_load for kernel firmware reads
-
----
- security/selinux/hooks.c | 9 +++++++--
- 1 file changed, 7 insertions(+), 2 deletions(-)
+Commit: 96f206d6b3d1
 
 diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
 index 588080b4d86e5..2dac0b10cb503 100644
