@@ -63,7 +63,6 @@ when Android boots on the phone, not when everything compiles.
 | 7.3 | black screen | `GPIO_SHARED=y` held the reset and supply GPIOs that both panels share |
 | 7.3 | no GPU firmware | the kernel takes only one path in `firmware_class.path` |
 | 7.3 | camera crash | remoteproc attaches from a worker, so the APU never started |
-
 | 7.4 | init stops | `timer-mediatek.ko` is built into the kernel now, and loading it again fails |
 | 7.4 | nothing gets built | without the `KCONFIG_EXT_PREFIX` hook the options of the device modules do not exist |
 

@@ -11,7 +11,8 @@ description: Build, pack and test klee kernels without the phone. Covers the pla
 
 - branch `experimental-7.4`: 7.4 with plain make. `7.4/build.sh` builds, `tools/test.sh all` packs and tests,
   `tools/boot-image/` makes the images, `tools/root/` the root module. Start here for a new version.
-- branch `ci/qemu-7.3`: 7.3 with plain make. `bk.sh` kernel, `mcfg.sh` module config, `dmod.sh` device modules, `vmod.sh`
+- branch `experimental-7.3`: `7.3/build.sh` builds 7.3 in one go.
+- branch `ci/qemu-7.3`: the single steps for 7.3, with packing and tests. `bk.sh` kernel, `mcfg.sh` module config, `dmod.sh` device modules, `vmod.sh`
   vendor modules, `art73.py` and `kemas.sh` pack and check, `uji.sh` one QEMU mode. The workflow runs all of it.
 - branches `ci/pack-6.18` and `ci/qemu-6.18`: the same for the 6.18 Bazel build.
 
@@ -59,6 +60,8 @@ the two emulated disks had come up in the other order. Swapping them on purpose 
 Then repeat the fixed test many times (27 boots there): a fault that comes and goes is not gone after one pass.
 
 ## Flash scripts
+
+To install from recovery instead, see `klee-sideload`.
 
 - Test a Windows `.bat` with fake `adb` and `fastboot` programs, for every menu entry and every answer.
 - Save it with CRLF. With LF, `cmd` fails to find labels, and it fails halfway through.
