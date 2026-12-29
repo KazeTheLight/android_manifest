@@ -18,7 +18,7 @@ chmod +x rd/init; truncate -s 768M data.img; truncate -s 512M fs.img; mkfs.f2fs 
 b(){ echo "$3 $4" > rd/mode; (cd rd; find . | cpio -o -H newc --quiet | gzip -1 > ../rd.gz)
   timeout 500 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 2048 -nographic -no-reboot -kernel "$1" -initrd rd.gz -device ufs,serial=klee,id=u0 \
     -drive file=data.img,format=raw,if=none,id=a -device ufs-lu,drive=a,bus=u0,lun=0 -drive file=fs.img,format=raw,if=none,id=b -device ufs-lu,drive=b,bus=u0,lun=1 \
-    -append "sched_proxy_exec=0 console=ttyAMA0 loglevel=4 panic=-1" </dev/null > "log-$4.txt" 2>&1 || true
+    -append "arm64.nomops sched_proxy_exec=0 console=ttyAMA0 loglevel=4 panic=-1" </dev/null > "log-$4.txt" 2>&1 || true
   if grep -aq "@@DATA PASS" "log-$4.txt"; then echo "PASS $2: $(grep -aoE 'read [0-9]+ files' "log-$4.txt")"; else echo "FAIL $2"; tail -n 15 "log-$4.txt"; exit 1; fi; }
 b "$old" "old kernel creates" create 0
 for g in 1 2 3; do b "$new" "new kernel reads and writes" open $g; done

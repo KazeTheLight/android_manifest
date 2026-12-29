@@ -21,7 +21,7 @@ BAD=r'CFI failure|Unable to handle|Internal error|Kernel panic|kernel BUG|disagr
 def boot(log):
     subprocess.run(f"cd {W} && find . | cpio -o -H newc --quiet | gzip -1 > ../rd.gz",shell=True,check=True)
     with open(log,'wb') as f:
-        q=subprocess.Popen(['qemu-system-aarch64','-M','virt,gic-version=3','-cpu','max,pauth-impdef=on','-accel','tcg,thread=multi','-smp','4','-m','4096','-nographic','-no-reboot','-kernel',img,'-initrd','rd.gz','-append','sched_proxy_exec=0 console=ttyAMA0 earlycon loglevel=7 panic=-1 printk.devkmsg=on'],stdin=subprocess.DEVNULL,stdout=f,stderr=f)
+        q=subprocess.Popen(['qemu-system-aarch64','-M','virt,gic-version=3','-cpu','max,pauth-impdef=on','-accel','tcg,thread=multi','-smp','4','-m','4096','-nographic','-no-reboot','-kernel',img,'-initrd','rd.gz','-append','sched_proxy_exec=0 arm64.nomops console=ttyAMA0 earlycon loglevel=7 panic=-1 printk.devkmsg=on'],stdin=subprocess.DEVNULL,stdout=f,stderr=f)
         sz=-1; last=time.time(); t0=last
         while q.poll() is None:
             time.sleep(1); n=os.path.getsize(log)

@@ -27,7 +27,7 @@ mount -t proc p /proc 2>/dev/null; mount -t sysfs s /sys 2>/dev/null; mount -t t
 grep kernelsu /proc/modules; probe; i=0; while [ $i -lt 20 ]; do sh -c true; cat /proc/version >/dev/null; i=$((i+1)); done; echo "@@ALIVE"; sleep 3; poweroff -f
 I
 chmod -R 755 rd/init rd/init.real rd/bin/probe rd/data/adb rd/system
-q(){ rm -f rd/ksu_config; [ $1 = allowed ] && printf 'allow_shell=1' > rd/ksu_config; (cd rd; find . | cpio -o -H newc --quiet | gzip -1 > ../rd.gz); timeout 90 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 3072 -nographic -no-reboot -kernel "$O/arch/arm64/boot/Image" -initrd rd.gz -append "sched_proxy_exec=0 console=ttyAMA0 loglevel=7 panic=-1" </dev/null > log-$1.txt 2>&1 || true; }
+q(){ rm -f rd/ksu_config; [ $1 = allowed ] && printf 'allow_shell=1' > rd/ksu_config; (cd rd; find . | cpio -o -H newc --quiet | gzip -1 > ../rd.gz); timeout 90 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -smp 4 -m 3072 -nographic -no-reboot -kernel "$O/arch/arm64/boot/Image" -initrd rd.gz -append "arm64.nomops sched_proxy_exec=0 console=ttyAMA0 loglevel=7 panic=-1" </dev/null > log-$1.txt 2>&1 || true; }
 q allowed; q refused; bad=0; no(){ echo "FAIL $*"; bad=1; }
 grep -aq "@@SU uid 0" log-allowed.txt || no "allowed uid got no root"; grep -aq "@@SU uid 0\|@@AFTER ioctl uid 0" log-refused.txt && no "uid without permission got root"
 for m in allowed refused; do grep -aq "@@ALIVE" log-$m.txt || no "$m: system died"; grep -aE "WARNING:|BUG:|Oops|CFI failure|Unable to handle" log-$m.txt && no "$m: kernel complained"; done
