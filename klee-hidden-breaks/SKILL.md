@@ -1,6 +1,6 @@
 ---
 name: klee-hidden-breaks
-description: Find faults that compile and load without an error but crash, hang or silently disable a feature after a kernel version jump on MediaTek phones (6.6 to 6.18 to 7.3). Use before the first flash of a ported kernel, or when a driver loads but its hardware does nothing.
+description: Find faults that compile and load without an error but crash, hang or silently disable a feature after a kernel version jump on MediaTek phones (6.6 to 6.18 to 7.3 to 7.4). Use before the first flash of a ported kernel, or when a driver loads but its hardware does nothing.
 ---
 
 # Breaks the compiler does not report
@@ -31,6 +31,14 @@ the hash its `__traceiter_*` function checks, for every module, in every build. 
   has to be called from `android_rvh_select_task_rq_fair` instead; otherwise it is built but never runs.
 - Also look for `LINUX_VERSION_CODE <` gates that now leave a feature out.
 
+## Passing for the wrong reason
+
+- **Drivers that were skipped look like drivers that were built.** Count the MediaTek options in the module `.config` and the `.ko` files,
+  and compare the list with `/proc/modules` of the running phone. The first 7.4 build had "no errors" and a dozen drivers.
+- **Old `.ko` files.** Switching a module off does not delete the file it left behind. Remove the output directory before the final build.
+- **A patch downloaded as `.patch`** breaks when the commit message itself contains a diff. Use `.diff`.
+- **A lock that moved into the callee.** `select_fallback_rq()` takes the runqueue lock since 7.4. Old callers compile and dead-lock.
+
 ## Behaviour that changed
 
 | Since | Change | What breaks |
@@ -43,6 +51,17 @@ the hash its `__traceiter_*` function checks, for every module, in every build. 
 | 7.x | `IRQF_ONESHOT` without a thread function warns | parity and error flag drivers |
 | 7.x | `EXTRA_CFLAGS` is ignored | defines and include paths vanish; use `ccflags-y` |
 | 7.x | `strncpy` is gone | use `strscpy_pad` or a checked replacement |
+| 7.3 | the kernel's xhci sideband structure uses `udev` | USB audio offload |
+| 7.4 | the MediaTek timer is built in | `timer-mediatek.ko` stops init: remove it from every module list |
+| 7.4 | `Scsi_Host.host_lock` is a member | every UFS and SCSI user takes its address |
+| 7.4 | `gpio_set_value_cansleep` is gone | `gpiod_set_raw_value_cansleep(gpio_to_desc(n), v)` |
+| 7.4 | no FUSE BPF | Android falls back to FUSE passthrough by itself |
+
+## Load order
+
+The display driver needs its clocks, power domains, IOMMU and bandwidth provider before it probes, and it asks for bandwidth only once.
+Loading modules in parallel (`androidboot.load_modules_parallel`) breaks that order: noise on the screen during the boot animation, and
+not a line in QEMU. Keep the order of `modules.load`.
 
 ## A driver is loaded but its hardware is dead
 

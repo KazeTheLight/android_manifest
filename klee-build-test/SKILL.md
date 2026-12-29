@@ -1,6 +1,6 @@
 ---
 name: klee-build-test
-description: Build, pack and test klee kernels without the phone. Covers the plain make build for 7.3, the module packages, vendor_dlkm and vendor_boot packing, the checks to run on the binaries, and the QEMU boot tests and what they cannot show. Use when building images, when modules refuse to load, or before giving someone an image to flash.
+description: Build, pack and test klee kernels without the phone. Covers the plain make build for 7.3 and 7.4, the module packages, vendor_dlkm and vendor_boot packing, the checks to run on the binaries, and the QEMU boot tests and what they cannot show. Use when building images, when modules refuse to load, or before giving someone an image to flash.
 ---
 
 # Build, pack and test
@@ -9,6 +9,8 @@ description: Build, pack and test klee kernels without the phone. Covers the pla
 
 `KazeTheLight/android_manifest`:
 
+- branch `experimental-7.4`: 7.4 with plain make. `7.4/build.sh` builds, `tools/test.sh all` packs and tests,
+  `tools/boot-image/` makes the images, `tools/root/` the root module. Start here for a new version.
 - branch `ci/qemu-7.3`: 7.3 with plain make. `bk.sh` kernel, `mcfg.sh` module config, `dmod.sh` device modules, `vmod.sh`
   vendor modules, `art73.py` and `kemas.sh` pack and check, `uji.sh` one QEMU mode. The workflow runs all of it.
 - branches `ci/pack-6.18` and `ci/qemu-6.18`: the same for the 6.18 Bazel build.
@@ -38,14 +40,23 @@ description: Build, pack and test klee kernels without the phone. Covers the pla
 2. KCFI hashes of tracepoint probes (`tpcek.py` on binaries, `tpsrc.py` from source).
 3. Load simulation with the Android rules, for each of the module lists.
 4. QEMU: `base`, `modules`, `fh`, `recovery`, `fastbootd`, `panic`, `oops`, `lock`, `konsol`, `hang`.
-5. The sha256 of each image, checked again by the flash script.
+5. The first stage with the phone's own init (`first-stage.py`), normal and recovery. busybox does not stop where init does.
+6. Encrypted data (`test.sh data OLD_IMAGE`): the new kernel opens what the old one wrote, and the old one reads it again.
+7. The same images that were tested are the ones that get flashed. After a rebuild, test again.
+8. The sha256 of each image, checked again by the flash script.
 
 A GKI kernel has no devtmpfs, so the test init creates its own device nodes.
 
 ## What QEMU cannot show
 
-There is no UFS, display, GPU, modem, Wi-Fi, APU or TEE, and about 34 modules, the scheduler ones among them, do not load.
+There is no display, GPU, modem, Wi-Fi, APU or TEE, and about 34 modules, the scheduler ones among them, do not load.
 A pass means "nothing obvious is broken". Say so when handing over an image, and never call it tested on the phone.
+
+## When a test fails
+
+Find out whether the kernel or the test is wrong before touching either. The encrypted data test once failed on a good kernel because
+the two emulated disks had come up in the other order. Swapping them on purpose gave the same wrong magic number, which proved it.
+Then repeat the fixed test many times (27 boots there): a fault that comes and goes is not gone after one pass.
 
 ## Flash scripts
 
