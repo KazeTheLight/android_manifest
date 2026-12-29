@@ -18,7 +18,7 @@ cp "$R/ko/kernelsu.ko" "$R/kernelsu.ko"; : > "$R/empty"
 for s in __versions __version_ext_crcs __version_ext_names; do readelf -SW "$R/kernelsu.ko" | grep -q " $s " && llvm-objcopy --update-section $s="$R/empty" "$R/kernelsu.ko"; done; llvm-strip -d "$R/kernelsu.ko"
 kernel/check_symbol "$R/kernelsu.ko" "$O/vmlinux"; modinfo "$R/kernelsu.ko" | grep vermagic; echo "module: $R/kernelsu.ko"
 [ -n "$init" ] || { echo "not tested: no ksuinit given"; exit 0; }
-[ -x /opt/kt/busybox ] || bash "$HERE/../setup.sh"; cd "$R"; clang --target=aarch64-linux-gnu -nostdlib -static -fuse-ld=lld -O1 -ffreestanding -fno-stack-protector -I"$(dirname "$(find src -name app_profile.h | head -1)")" -Isrc/uapi -Isrc/kernel/include -I"$O/usr/include" -o probe "$HERE/probe.c"
+[ -x /opt/kt/busybox ] || bash "$HERE/../setup.sh"; cd "$R"; clang --target=aarch64-linux-gnu -nostdlib -static -fuse-ld=lld -O1 -ffreestanding -fno-stack-protector -I"$(dirname "$(find src -path "*uapi*" -name app_profile.h | head -1)")" -Isrc/uapi -Isrc/kernel/include -I"$O/usr/include" -o probe "$HERE/probe.c"
 rm -rf rd; mkdir -p rd/{bin,dev,proc,sys,tmp,data/adb,system/bin}; cp /opt/kt/busybox rd/bin/; while read -r x; do [ "$x" = busybox ] || ln -sf busybox "rd/bin/$x"; done < /opt/kt/applets; cp probe rd/bin/; cp probe rd/data/adb/ksud; cp /opt/kt/busybox rd/system/bin/sh; cp "$init" rd/init; cp kernelsu.ko rd/
 cat > rd/init.real <<'I'
 #!/bin/sh
