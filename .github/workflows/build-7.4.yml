@@ -1,7 +1,7 @@
 name: Build and test klee 7.4
 on:
   push:
-    branches: [experimental-7.4]
+    branches: [experimental-7.4, ci/7.4-quiet-logs]
     paths: ['7.4/**', 'tools/**', '.github/**']
   workflow_dispatch:
 permissions:
