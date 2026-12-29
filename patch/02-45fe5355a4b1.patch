@@ -1,0 +1,40 @@
+From 45fe5355a4b13ee66d8b93d8864ae99f03db8667 Mon Sep 17 00:00:00 2001
+From: kylieeXD <khayloaftck@gmail.com>
+Date: Fri, 4 Dec 2026 08:57:48 +0700
+Subject: [PATCH] ANDROID: arm64: declare kimage_vaddr in asm/memory.h
+
+Change-Id: I1b8a6350423bce248186d05276fec0bddead0502
+Signed-off-by: kylieeXD <khayloaftck@gmail.com>
+---
+
+diff --git a/arch/arm64/include/asm/memory.h b/arch/arm64/include/asm/memory.h
+index 2c21263c26a7..91283d2ca409 100644
+--- a/arch/arm64/include/asm/memory.h
++++ b/arch/arm64/include/asm/memory.h
+@@ -248,6 +248,9 @@ extern u64 module_direct_base;
+ extern u64 module_plt_base;
+ #endif
+
++/* the kernel virtual address of _text */
++extern u64			kimage_vaddr;
++
+ /* the offset between the kernel virtual and physical mappings */
+ extern u64			kimage_voffset;
+---
+ arch/arm64/include/asm/memory.h | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/arch/arm64/include/asm/memory.h b/arch/arm64/include/asm/memory.h
+index 327907b153a66..80401f2b6df1e 100644
+--- a/arch/arm64/include/asm/memory.h
++++ b/arch/arm64/include/asm/memory.h
+@@ -253,6 +253,9 @@ extern u64 module_direct_base;
+ extern u64 module_plt_base;
+ #endif
+ 
++/* the kernel virtual address of _text */
++extern u64			kimage_vaddr;
++
+ /* the offset between the kernel virtual and physical mappings */
+ extern u64			kimage_voffset;
+ 

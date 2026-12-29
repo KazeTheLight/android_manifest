@@ -1,0 +1,97 @@
+From 52a2150e7b202aeb0d23020c3cad907a1b3c42b8 Mon Sep 17 00:00:00 2001
+From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 13:48:00 +0000
+Subject: [PATCH] hwrng: Seed the random pool from the firmware before init
+
+The phone has no seed from the CPU or the bootloader, so /init waited 3.3
+seconds for the kernel to collect timer jitter. The firmware offers a
+hardware generator, but its driver is a module that is loaded later. Read
+it once at boot. Bad or repeated data is not used.
+---
+ drivers/char/hw_random/Makefile        |  3 ++
+ drivers/char/hw_random/sec-rng-early.c | 65 ++++++++++++++++++++++++++
+ 2 files changed, 68 insertions(+)
+ create mode 100644 drivers/char/hw_random/sec-rng-early.c
+
+diff --git a/drivers/char/hw_random/Makefile b/drivers/char/hw_random/Makefile
+index 8fce2aa6cf7d0..0402021647f9b 100644
+--- a/drivers/char/hw_random/Makefile
++++ b/drivers/char/hw_random/Makefile
+@@ -55,3 +55,6 @@ obj-$(CONFIG_HW_RANDOM_ROCKCHIP) += rockchip-rng.o
+ obj-$(CONFIG_HW_RANDOM_JH7110) += jh7110-trng.o
+ obj-$(CONFIG_HW_RANDOM_XILINX) += xilinx-trng.o
+ obj-$(CONFIG_HW_RANDOM_QCOM) += qcom-rng.o
++
++# Seeds the random pool before /init on MediaTek phones
++obj-$(CONFIG_HAVE_ARM_SMCCC) += sec-rng-early.o
+diff --git a/drivers/char/hw_random/sec-rng-early.c b/drivers/char/hw_random/sec-rng-early.c
+new file mode 100644
+index 0000000000000..116a98b8655fd
+--- /dev/null
++++ b/drivers/char/hw_random/sec-rng-early.c
+@@ -0,0 +1,65 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Seed the random pool from the random number service of the firmware.
++ *
++ * On these phones neither the CPU nor the bootloader gives the kernel a seed, and
++ * /init blocks for three to four seconds until enough timer jitter is collected.
++ * The sec-rng module reads a hardware generator through the firmware, but it is
++ * only loaded after that wait. Ask the same service once before /init runs.
++ */
++#include <linux/arm-smccc.h>
++#include <linux/init.h>
++#include <linux/minmax.h>
++#include <linux/of.h>
++#include <linux/random.h>
++#include <linux/string.h>
++
++#define SEC_RNG_MAGIC	0x74726e67
++#define SEC_RNG_ROUNDS	8
++
++static int __init sec_rng_early_init(void)
++{
++	struct device_node *np = of_find_compatible_node(NULL, NULL, "arm,sec-rng");
++	u32 buf[SEC_RNG_ROUNDS][4];
++	const char *method;
++	u16 fid, quality;
++	int i;
++
++	if (!np)
++		return 0;
++	if (!of_device_is_available(np) ||
++	    of_property_read_string(np, "methods", &method) || strcmp(method, "smc") ||
++	    of_property_read_u16(np, "method-fid", &fid) ||
++	    of_property_read_u16(np, "quality", &quality))
++		goto out_put;
++
++	for (i = 0; i < SEC_RNG_ROUNDS; i++) {
++		struct arm_smccc_res res;
++
++		arm_smccc_smc(ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL, ARM_SMCCC_SMC_64,
++						 ARM_SMCCC_OWNER_SIP, fid),
++			      SEC_RNG_MAGIC, 0, 0, 0, 0, 0, 0, &res);
++		buf[i][0] = res.a0;
++		buf[i][1] = res.a1;
++		buf[i][2] = res.a2;
++		buf[i][3] = res.a3;
++		/* An error code or a stuck generator must not count as entropy. */
++		if ((buf[i][0] == buf[i][1] && buf[i][2] == buf[i][3]) ||
++		    (!buf[i][1] && !buf[i][2] && !buf[i][3]) ||
++		    (i && !memcmp(buf[i], buf[i - 1], sizeof(buf[i])))) {
++			pr_warn("sec-rng: no random data from the firmware\n");
++			goto out_clear;
++		}
++	}
++
++	quality = min_t(u16, quality, 1024);
++	add_hwgenerator_randomness(buf, sizeof(buf), sizeof(buf) * 8 * quality / 1024, false);
++	pr_info("sec-rng: seeded the random pool\n");
++
++out_clear:
++	memzero_explicit(buf, sizeof(buf));
++out_put:
++	of_node_put(np);
++	return 0;
++}
++device_initcall(sec_rng_early_init);

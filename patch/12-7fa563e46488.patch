@@ -1,0 +1,24 @@
+From 7fa563e464884f9bc84f4ca7f77cad430adb93a9 Mon Sep 17 00:00:00 2001
+From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 09:06:48 +0000
+Subject: [PATCH] gpio: Leave GPIO_SHARED off for klee
+
+---
+ drivers/gpio/Kconfig | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
+index a48586bb8edba..01d4154802795 100644
+--- a/drivers/gpio/Kconfig
++++ b/drivers/gpio/Kconfig
+@@ -46,7 +46,9 @@ config GPIOLIB_IRQCHIP
+ 	bool
+ 
+ config GPIO_SHARED
+-	def_bool y
++	# Off for klee: its device tree lists both possible panels with the same
++	# GPIOs, and only the fitted one uses them. The proxy would hold them back.
++	def_bool n
+ 	depends on HAVE_SHARED_GPIOS || COMPILE_TEST
+ 	select AUXILIARY_BUS
+ 

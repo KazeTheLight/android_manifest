@@ -1,0 +1,37 @@
+From a694c2c483bebaae525332503d939613d2c4e7f0 Mon Sep 17 00:00:00 2001
+From: kylieeXD <khayloaftck@gmail.com>
+Date: Fri, 4 Dec 2026 08:47:27 +0700
+Subject: [PATCH] ANDROID: sched: enlarge task vendor data for MTK task state
+
+Change-Id: Iab09ea79c3a1d9d949603f4667e58a74d7c3de27
+Signed-off-by: kylieeXD <khayloaftck@gmail.com>
+---
+
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 8fb7b3fcab0e..ef4de9822603 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1676,7 +1676,7 @@ struct task_struct {
+ 	struct callback_head		mce_kill_me;
+ 	int				mce_count;
+ #endif
+-	ANDROID_VENDOR_DATA_ARRAY(1, 6);
++	ANDROID_VENDOR_DATA_ARRAY(1, 128);
+ 	ANDROID_OEM_DATA_ARRAY(1, 6);
+---
+ include/linux/sched.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 52362995dc4d7..18f5129a92ae0 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1671,7 +1671,7 @@ struct task_struct {
+ 	struct callback_head		mce_kill_me;
+ 	int				mce_count;
+ #endif
+-	ANDROID_VENDOR_DATA_ARRAY(1, 6);
++	ANDROID_VENDOR_DATA_ARRAY(1, 128);
+ 	ANDROID_OEM_DATA_ARRAY(1, 6);
+ 
+ #ifdef CONFIG_KRETPROBES

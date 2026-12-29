@@ -1,0 +1,88 @@
+From c2f02c2cf888c36bc4a8e03f79daa050740c05af Mon Sep 17 00:00:00 2001
+From: KazeTheLight <192592322+KazeTheLight@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 08:06:23 +0000
+Subject: [PATCH] klee: Help vendor modules on 7.3
+
+Export _text for kaslr_offset(), keep the old names of the timer functions,
+and do not warn about missing prototypes in external modules.
+---
+ arch/arm64/mm/mmu.c    |  2 ++
+ include/linux/string.h | 17 +++++++++++++++++
+ include/linux/timer.h  |  4 ++++
+ scripts/Makefile.warn  |  7 +++++++
+ 4 files changed, 30 insertions(+)
+
+diff --git a/arch/arm64/mm/mmu.c b/arch/arm64/mm/mmu.c
+index d4384131e10d8..fac99401d6995 100644
+--- a/arch/arm64/mm/mmu.c
++++ b/arch/arm64/mm/mmu.c
+@@ -52,6 +52,8 @@
+ 
+ u64 kimage_voffset __ro_after_init;
+ EXPORT_SYMBOL(kimage_voffset);
++/* kaslr_offset() in modules */
++EXPORT_SYMBOL(_text);
+ 
+ u32 __boot_cpu_mode[] = { BOOT_CPU_MODE_EL2, BOOT_CPU_MODE_EL1 };
+ 
+diff --git a/include/linux/string.h b/include/linux/string.h
+index 5702daca4326b..ffd02cabcb8ab 100644
+--- a/include/linux/string.h
++++ b/include/linux/string.h
+@@ -202,6 +202,23 @@ extern __kernel_size_t strnlen(const char *,__kernel_size_t);
+ #endif
+ #ifndef __HAVE_ARCH_STRPBRK
+ extern char * strpbrk(const char *,const char *);
++
++#ifdef KBUILD_VENDOR_COMPAT
++/* Removed in 7.3; the vendor drivers still depend on its exact behaviour. */
++static inline char *vendor_strncpy(char *dest, const char *src, size_t count)
++{
++	char *tmp = dest;
++
++	while (count) {
++		if ((*tmp = *src) != 0)
++			src++;
++		tmp++;
++		count--;
++	}
++	return dest;
++}
++#define strncpy(dest, src, count) vendor_strncpy(dest, src, count)
++#endif
+ #endif
+ #ifndef __HAVE_ARCH_STRSEP
+ extern char * strsep(char **,const char *);
+diff --git a/include/linux/timer.h b/include/linux/timer.h
+index 62e1cea711257..656a9ed26bd65 100644
+--- a/include/linux/timer.h
++++ b/include/linux/timer.h
+@@ -168,6 +168,10 @@ extern int timer_delete(struct timer_list *timer);
+ extern int timer_shutdown_sync(struct timer_list *timer);
+ extern int timer_shutdown(struct timer_list *timer);
+ 
++/* Names from before 6.15, for the vendor drivers. */
++#define del_timer(timer) timer_delete(timer)
++#define del_timer_sync(timer) timer_delete_sync(timer)
++
+ extern void timers_init(void);
+ struct hrtimer;
+ extern enum hrtimer_restart it_real_fn(struct hrtimer *);
+diff --git a/scripts/Makefile.warn b/scripts/Makefile.warn
+index 35af7d6c6d183..7195dfe604d2d 100644
+--- a/scripts/Makefile.warn
++++ b/scripts/Makefile.warn
+@@ -21,6 +21,13 @@ KBUILD_CFLAGS += $(call cc-option, -Wno-address-of-packed-member)
+ KBUILD_CFLAGS += -Wmissing-declarations
+ KBUILD_CFLAGS += -Wmissing-prototypes
+ 
++# Vendor drivers predate these warnings and are built with -Werror.
++ifdef KBUILD_EXTMOD
++KBUILD_CPPFLAGS += -DKBUILD_VENDOR_COMPAT
++KBUILD_CFLAGS += -Wno-missing-declarations
++KBUILD_CFLAGS += -Wno-missing-prototypes
++endif
++
+ ifneq ($(CONFIG_FRAME_WARN),0)
+ KBUILD_CFLAGS += -Wframe-larger-than=$(CONFIG_FRAME_WARN)
+ endif

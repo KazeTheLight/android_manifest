@@ -1,0 +1,46 @@
+name: Trial build on Linux 7.4
+on:
+  push:
+    branches: [ci/build-7.4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex build-essential libdw-dev libelf-dev libssl-dev lz4 xz-utils zlib1g-dev zstd cpio rsync kmod >/dev/null
+      - name: Sources
+        run: |
+          mkdir -p ~/klee && cd ~/klee
+          g() { git init -q $1 && git -C $1 fetch -q --depth=1 $2 $3 && git -C $1 checkout -q FETCH_HEAD && git -C $1 log -1 --format="$1 %h %s"; }
+          O=https://github.com/$GITHUB_REPOSITORY_OWNER
+          g kernel-7.3 https://github.com/ramabondanp/android_kernel_common-7.3 55336ee3ff9460cd5b55f798a8f35a4f076d02d4
+          g kernel_device_modules-7.3 $O/android_kernel_device_modules experimental-7.4
+          g vendor/mediatek/kernel_modules $O/android_vendor_mediatek_kernel_modules experimental-7.4
+          g .repo-7.3 $O/android_manifest pr/klee-7.3
+          g prebuilts/kernel-build-tools https://android.googlesource.com/kernel/prebuilts/build-tools main-kernel-2026
+          head -5 kernel-7.3/Makefile; df -h / | tail -1
+      - name: Patches
+        run: cd ~/klee && bash $GITHUB_WORKSPACE/coba.sh patch && bash $GITHUB_WORKSPACE/coba.sh siap
+      - name: Kernel
+        run: cd ~/klee && .repo-7.3/7.3/coba.sh kernel; ls -la out-7.3/kernel/arch/arm64/boot/Image
+      - name: Device modules
+        run: cd ~/klee && .repo-7.3/7.3/coba.sh device; true
+      - name: Vendor modules
+        run: cd ~/klee && .repo-7.3/7.3/coba.sh vendor; true
+      - name: Report
+        if: always()
+        run: cd ~/klee && bash $GITHUB_WORKSPACE/coba.sh hitung; cp -f ringkas.txt gagal.txt out-7.3/log/ 2>/dev/null; true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-7.4
+          path: ~/klee/out-7.3/log
+          if-no-files-found: ignore

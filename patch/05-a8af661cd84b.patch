@@ -1,0 +1,85 @@
+From a8af661cd84b3982338a05e02600ad5ea3aec0d2 Mon Sep 17 00:00:00 2001
+From: Sultan Alsawaf <sultan@kerneltoast.com>
+Date: Thu, 16 Nov 2023 21:03:11 -0800
+Subject: [PATCH] sched/completion: Expose wait_for_common*() to drivers
+
+Allow drivers to wait with a custom task state specified by exposing the
+raw wait_for_common*() functions. This allows code to wait for completions
+that are invariant with respect to CPU performance *without* contributing
+to load avg, without requiring the wait to be interruptible.
+
+Signed-off-by: Sultan Alsawaf <sultan@kerneltoast.com>
+Signed-off-by: kylieeXD <khayloaftck@gmail.com>
+(cherry picked from commit 4d82be8cbb0b0c4403f64dbd373eb39fe410b92f)
+---
+
+diff --git a/include/linux/completion.h b/include/linux/completion.h
+index fb29156765743..1f81d08ce9542 100644
+--- a/include/linux/completion.h
++++ b/include/linux/completion.h
+@@ -99,6 +99,8 @@ static inline void reinit_completion(struct completion *x)
+ 	x->done = 0;
+ }
+
++extern long wait_for_common(struct completion *x, long timeout, int state);
++extern long wait_for_common_io(struct completion *x, long timeout, int state);
+ extern void wait_for_completion(struct completion *);
+ extern void wait_for_completion_io(struct completion *);
+ extern int wait_for_completion_interruptible(struct completion *x);
+diff --git a/kernel/sched/completion.c b/kernel/sched/completion.c
+index 19ee702273c0f..1e1b845b4f1b3 100644
+--- a/kernel/sched/completion.c
++++ b/kernel/sched/completion.c
+@@ -126,13 +126,13 @@ __wait_for_common(struct completion *x,
+ 	return timeout;
+ }
+
+-static long __sched
++long __sched
+ wait_for_common(struct completion *x, long timeout, int state)
+ {
+ 	return __wait_for_common(x, schedule_timeout, timeout, state);
+ }
+
+-static long __sched
++long __sched
+ wait_for_common_io(struct completion *x, long timeout, int state)
+ {
+---
+ include/linux/completion.h | 2 ++
+ kernel/sched/completion.c  | 4 ++--
+ 2 files changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/include/linux/completion.h b/include/linux/completion.h
+index fb29156765743..1f81d08ce9542 100644
+--- a/include/linux/completion.h
++++ b/include/linux/completion.h
+@@ -99,6 +99,8 @@ static inline void reinit_completion(struct completion *x)
+ 	x->done = 0;
+ }
+ 
++extern long wait_for_common(struct completion *x, long timeout, int state);
++extern long wait_for_common_io(struct completion *x, long timeout, int state);
+ extern void wait_for_completion(struct completion *);
+ extern void wait_for_completion_io(struct completion *);
+ extern int wait_for_completion_interruptible(struct completion *x);
+diff --git a/kernel/sched/completion.c b/kernel/sched/completion.c
+index 19ee702273c0f..1e1b845b4f1b3 100644
+--- a/kernel/sched/completion.c
++++ b/kernel/sched/completion.c
+@@ -126,13 +126,13 @@ __wait_for_common(struct completion *x,
+ 	return timeout;
+ }
+ 
+-static long __sched
++long __sched
+ wait_for_common(struct completion *x, long timeout, int state)
+ {
+ 	return __wait_for_common(x, schedule_timeout, timeout, state);
+ }
+ 
+-static long __sched
++long __sched
+ wait_for_common_io(struct completion *x, long timeout, int state)
+ {
+ 	return __wait_for_common(x, io_schedule_timeout, timeout, state);
