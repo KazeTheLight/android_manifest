@@ -1,0 +1,2 @@
+#!/system/bin/sh
+case $1 in ro.product.vendor.device) echo $F_DEV ;; ro.build.version.incremental) echo $F_BUILD ;; ro.boot.slot_suffix) echo _a ;; init.svc.zygote) echo $F_ZYG ;; esac

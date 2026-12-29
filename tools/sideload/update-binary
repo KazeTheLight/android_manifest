@@ -23,10 +23,17 @@ mkdir -p meta; if mount -t ext4 -o ro,noload $BN/metadata meta 2>/dev/null || mo
 elif [ -e /metadata/ota ]; then [ -s /metadata/ota/state -o -e /metadata/ota/snapshot-boot ] && stop "update sistem belum selesai. Nyalakan Android dulu sampai selesai"
 else stop "partisi metadata tidak terbaca"; fi
 
-ui "Membuka dan memeriksa file..."
-unzip -p "$ZIP" tools/lpmap > lpmap && chmod 755 lpmap || stop "alat tidak bisa dibuka"
+# The zip holds one xz stream with everything uncompressed. The images are made again here, byte for byte.
+ui "Menyusun ulang image, bisa sampai 1 menit..."
+for f in buka resep isi.xz; do unzip -p "$ZIP" $f > $f && [ -s $f ] || stop "$f tidak bisa dibuka (memori penuh?)"; done
+chmod 755 buka; ./buka isi.xz resep 2> err.txt || stop "isi zip rusak atau memori penuh. Kirim ulang zip-nya ($(tail -n 1 err.txt))"
+rm -f isi.xz; chmod 755 lpmap mkfs.erofs || stop "alat tidak lengkap"
+for p in vendor_dlkm system_dlkm; do
+  eval "opt=\$EROFS_$p"; ./mkfs.erofs $opt --file-contexts=fc_$p $p.img x_$p > /dev/null 2> err.txt || stop "$p tidak bisa disusun ($(tail -n 1 err.txt))"; rm -rf x_$p
+done
+ui "Memeriksa sidik image..."
 for p in $PARTS; do
-  eval "want=\$SHA_$p; len=\$LEN_$p"; unzip -p "$ZIP" images/$p.img > $p.img || stop "$p tidak bisa dibuka (memori penuh?)"
+  eval "want=\$SHA_$p; len=\$LEN_$p"
   [ "$(wc -c < $p.img)" = "$len" ] && [ "$(sha256sum $p.img | cut -c1-64)" = "$want" ] || stop "$p rusak. Kirim ulang zip-nya"
 done
 

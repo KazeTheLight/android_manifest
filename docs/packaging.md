@@ -74,14 +74,18 @@ python3 $T/boot-image/swap-root-module.py patched_init_boot.img out-7.4/root/ker
 
 ## 6. Or flash from recovery with adb sideload
 
-One zip with all five images, for the recovery of the ROM. This works without fastboot once the partitions have the right size.
+One small zip that holds all five images, for the recovery of the ROM. This works without fastboot once the partitions have the right size.
 
 ```sh
-aarch64-linux-gnu-gcc -static -Os -s -o lpmap $T/sideload/lpmap.c
-python3 $T/sideload/make-zip.py klee-7.4-sideload.zip lpmap "Linux 7.4" "with root" 1797433765 \
-  boot=klee-7.4-boot.img vendor_boot=klee-7.4-vendor_boot.img init_boot=init_boot-root-7.4.img \
-  vendor_dlkm=klee-7.4-vendor_dlkm.img system_dlkm=klee-7.4-system_dlkm.img
+$T/sideload/build-tools.sh tools-arm64      # static arm64 buka, mkfs.erofs and lpmap. CI keeps them as "sideload-tools-arm64"
+$T/sideload/rakit.sh ~/klee-work/t/pack out-7.4/root/kernelsu.ko stock tools-arm64 klee-7.4 out-images
+cd out-images/p && python3 $T/sideload/make-zip.py ../klee-7.4-sideload.zip tools-arm64/buka ../padat "Linux 7.4" "with root" 1797433765 \
+  boot=boot.img vendor_boot=vendor_boot.img vendor_dlkm=vendor_dlkm.img system_dlkm=system_dlkm.img init_boot=init_boot.img
 ```
+
+Use absolute paths in the last command. `rakit.sh` assembles the images (steps 2 and 5), and `padat.py` puts the content of all of them
+uncompressed into one `xz` stream. That makes 41 MB instead of 81 MB. On the phone `buka` and `mkfs.erofs` build the same images again;
+`rakit.sh` checks with the same arm64 programs that all five come out byte for byte the same (`RAKIT 5 dari 5`).
 
 The number is the build of the ROM on the phone: `adb shell getprop ro.build.version.incremental`. Take `boot`, `vendor_boot` and
 `init_boot` from that same ROM.
@@ -92,7 +96,7 @@ answer **Yes** to "Install anyway?". Do not choose the factory data reset. The m
 What `update-binary` does:
 
 1. Refuses another device, another ROM build, a running Android and an unfinished system update.
-2. Checks the SHA-256 of every image and the size of every partition. Nothing is written before all of this has passed.
+2. Builds the images again in memory, then checks the SHA-256 of every image and the size of every partition. Nothing is written before all of this has passed.
 3. Copies the present kernel to memory, writes `vendor_dlkm`, `system_dlkm`, `init_boot`, `vendor_boot`, `boot`, and reads each one back.
 4. Puts everything back if one of them cannot be written. If it says `TIDAK kembali` (not restored), do not start Android: use fastboot.
 
@@ -102,9 +106,16 @@ What `update-binary` does:
 - `lpmap` maps `vendor_dlkm` and `system_dlkm` when the recovery has not done so. It only reads the partition table.
 - Make a second zip of a kernel that works, with its own `init_boot`, before you need it.
 
-Tested on 2026-12-29 with the programs of the Halcyon 17.0 recovery in QEMU: a normal installation, the same one twice, a write error half
-way, a damaged file, a partition that is too small, the wrong device, the wrong ROM, a running Android and an unfinished update. After that
-it was used on one phone: Linux 7.4 with root was installed and started.
+`sideload/test/tes.sh ZIP IMAGES KERNEL DATA` installs the zip in QEMU with the programs of the phone's own recovery: a normal
+installation, the same one twice, a write error half way, a damaged file, a partition that is too small, the wrong device, the wrong ROM, a
+running Android and an unfinished update. `DATA` comes from the phone and is not in this repository.
+
+## Why the tests say `arm64.nomops`
+
+`-cpu max` offers the MOPS instructions, and the kernel then uses them for `memset`. In QEMU 8.2.2 a long `memset` that is interrupted can
+run past its end and clear memory that belongs to others, so any kernel panics now and then ("Insufficient stack space", stack at 0). Found
+on 2026-12-30 with a write watchpoint. The Cortex-A725 of klee has no MOPS (its log never shows "Memory Copy and Memory Set instructions"),
+so the tests turn it off.
 
 ## What the tests cannot show
 
