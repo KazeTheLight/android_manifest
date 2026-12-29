@@ -25,7 +25,7 @@ if [ ! -x "$TC/bin/clang" ]; then
 	say "fetching $LLVM_VER"
 	curl -fsSL -o "$OUT/tc.tar.xz" "https://mirrors.edge.kernel.org/pub/tools/llvm/rust/files/$LLVM_VER.tar.xz"
 	echo "$LLVM_SHA  $OUT/tc.tar.xz" | sha256sum -c --quiet || die "toolchain checksum"
-	mkdir -p "$TOP/prebuilts" && tar xJf "$OUT/tc.tar.xz" -C "$TOP/prebuilts" && rm "$OUT/tc.tar.xz"
+	mkdir -p "$TOP/prebuilts" && tar xJf "$OUT/tc.tar.xz" --no-same-owner -C "$TOP/prebuilts" && rm "$OUT/tc.tar.xz"
 fi
 export PATH=$TC/bin:$OUT/tools/bin:$PATH LIBCLANG_PATH=$TC/lib
 if [ ! -x "$OUT/tools/bin/bindgen" ]; then
@@ -65,6 +65,11 @@ build_kernel() {
 	say "kernel"
 	cp "$KERNEL/arch/arm64/configs/gki_defconfig" "$OUT/kernel/.config"
 	echo "CONFIG_LOCALVERSION=\"${LOCALVERSION_NAME--K-One-Kernel}\"" >> "$OUT/kernel/.config"
+	# Google's profile of app launches moves the hot code together. It covers the common kernel, not the device modules. AFDO=0 builds without it.
+	local afdo=$KERNEL/gki/aarch64/afdo/kernel.afdo
+	if [ "${AFDO:-1}" != 0 ] && [ -f "$afdo" ]; then
+		echo "CONFIG_AUTOFDO_CLANG=y" >> "$OUT/kernel/.config"; VARS+=(CLANG_AUTOFDO_PROFILE="$afdo"); say "using $(basename "$afdo")"
+	fi
 	kmake -s olddefconfig
 	grep -q '^CONFIG_ASHMEM_RUST=y' "$OUT/kernel/.config" || die "ashmem is off, Rust was not found"
 	kmake Image Image.lz4 modules > "$OUT/log/kernel.log" 2>&1 || fail "$OUT/log/kernel.log"
