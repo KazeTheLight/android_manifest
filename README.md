@@ -1,3 +1,21 @@
+# klee on Linux 7.3
+
+Kernel for the POCO X8 Pro (klee, MediaTek MT6899) on Linux 7.3.11 with Android 17. This is the stable one.
+
+| Where | What |
+|---|---|
+| [7.3/](7.3/README.md) | get the sources, build, pack, flash |
+| [docs/porting-7.3.md](docs/porting-7.3.md) | what changed from 6.18, what it broke, what was measured |
+| branch [`experimental-7.4`](https://github.com/KazeTheLight/android_manifest/tree/experimental-7.4) | Linux 7.4, and the tools for images and `adb sideload` |
+| branch [`skills`](https://github.com/KazeTheLight/android_manifest/tree/skills) | the same knowledge as agent skills |
+
+Credits: ramabondanp (first MediaTek drivers on 7.3), kylieeXD, Artecxyz, omajili-manbu (klee and rodin trees), Google, MediaTek, Xiaomi, and the
+authors named in the commits.
+
+Everything below, and the other files in [docs/](docs/README.md), is about **6.18**.
+
+---
+
 Klee Kernel Building
 ===========
 

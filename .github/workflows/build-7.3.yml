@@ -1,0 +1,37 @@
+name: Build klee 7.3
+on:
+  push:
+    branches: [experimental-7.3]
+    paths: ['7.3/**', .github/workflows/build-7.3.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - name: Prepare
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex build-essential libdw-dev libelf-dev libssl-dev lz4 xz-utils zlib1g-dev zstd cpio rsync kmod >/dev/null
+          mkdir -p ~/bin ~/klee && curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo
+          git config --global user.name ci && git config --global user.email ci@localhost && git config --global color.ui false
+      - name: Sync
+        run: |
+          cd ~/klee && ~/bin/repo init -q -u "https://github.com/$GITHUB_REPOSITORY" -b "$GITHUB_REF_NAME" -m 7.3/default.xml --depth=1
+          ~/bin/repo sync -q -j4 --no-clone-bundle --no-tags
+          for d in kernel-7.3 kernel_device_modules-7.3 vendor/mediatek/kernel_modules; do git -C $d log -1 --format="$d %h %s"; done
+      - name: Kernel
+        run: cd ~/klee && .repo/manifests/7.3/build.sh kernel
+      - name: Device modules
+        run: cd ~/klee && .repo/manifests/7.3/build.sh device
+      - name: Vendor modules
+        run: cd ~/klee && .repo/manifests/7.3/build.sh vendor
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: ~/klee/out-7.3/log
+          if-no-files-found: ignore
