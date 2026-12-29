@@ -1,0 +1,14 @@
+Follow struct seccomp_filter of Linux 7.4, which has one more flag.
+Found by Rama Bondan Prakoso (x6871-kernel-manifest, profiles/7.3/patches/kernelsu).
+
+--- a/kernel/infra/seccomp_cache.c
++++ b/kernel/infra/seccomp_cache.c
+@@ -21,5 +21,8 @@
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 1, 0)
+     bool wait_killable_recv;
+ #endif
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 4, 0)
++    bool restart_before_recv;
++#endif
+     struct action_cache cache;
+     struct seccomp_filter *prev;

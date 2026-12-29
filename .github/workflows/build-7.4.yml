@@ -1,0 +1,49 @@
+name: Build and test klee 7.4
+on:
+  push:
+    branches: [experimental-7.4]
+    paths: ['7.4/**', 'tools/**', '.github/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    steps:
+      - name: Prepare
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex build-essential libdw-dev libelf-dev libssl-dev lz4 xz-utils zlib1g-dev zstd cpio rsync kmod >/dev/null
+          mkdir -p ~/bin ~/klee && curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo && chmod +x ~/bin/repo
+          git config --global user.name ci && git config --global user.email ci@localhost && git config --global color.ui false
+      - name: Sync
+        run: |
+          cd ~/klee && ~/bin/repo init -q -u "https://github.com/$GITHUB_REPOSITORY" -b "$GITHUB_REF_NAME" -m 7.4/default.xml --depth=1
+          ~/bin/repo sync -q -j4 --no-clone-bundle --no-tags
+          for d in kernel-7.4 kernel_device_modules-7.4 vendor/mediatek/kernel_modules; do git -C $d log -1 --format="$d %h %s"; done
+      - name: Kernel
+        run: cd ~/klee && .repo/manifests/7.4/build.sh kernel
+      - name: Device modules
+        run: cd ~/klee && .repo/manifests/7.4/build.sh device
+      - name: Vendor modules
+        run: cd ~/klee && .repo/manifests/7.4/build.sh vendor
+      - name: Pack
+        run: cd ~/klee && .repo/manifests/tools/test.sh pack
+      - name: QEMU
+        run: cd ~/klee && .repo/manifests/tools/test.sh base fh recovery fastbootd panic oops lock konsol hang modules
+      - name: Encrypted data
+        run: cd ~/klee && .repo/manifests/tools/test.sh data
+      - uses: actions/upload-artifact@v4
+        with: {name: klee-7.4-pack, path: ~/klee-work/t/pack/out, retention-days: 14}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            ~/klee/out-7.4/log
+            ~/klee-work/t/out-*
+            ~/klee-work/kcfi-*.txt
+            ~/klee-work/encrypted-data/log-*.txt
+          if-no-files-found: ignore

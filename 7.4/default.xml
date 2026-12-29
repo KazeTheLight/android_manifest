@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- klee on Linux 7.4 with the Android patches. Built with make: see 7.4/README.md -->
+<manifest>
+    <remote name="aosp" fetch="https://android.googlesource.com/" />
+    <remote name="klee" fetch="https://github.com/KazeTheLight" />
+    <default remote="klee" revision="experimental-7.4" sync-j="4" />
+
+    <project path="kernel-7.4" name="android_kernel" clone-depth="1" />
+    <project path="kernel_device_modules-7.4" name="android_kernel_device_modules" clone-depth="1" />
+    <project path="vendor/mediatek/kernel_modules" name="android_vendor_mediatek_kernel_modules" clone-depth="1" />
+
+    <!-- pahole -->
+    <project remote="aosp" path="prebuilts/kernel-build-tools" name="kernel/prebuilts/build-tools" revision="main-kernel-2026" clone-depth="1" />
+</manifest>
