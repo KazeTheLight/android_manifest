@@ -32,6 +32,8 @@ This downloads LLVM 23.1.8 with Rust 1.100.1 from kernel.org and checks its chec
 
 `LOCALVERSION_NAME=-mine build.sh` changes the name of the release. All parts must be built with the same one.
 
+Install `ccache` to make the next builds faster: files that did not change are not compiled again. The first build still takes the full time. `CCACHE=0 build.sh` builds without it.
+
 ## Is the build complete?
 
 - `build.sh` stops at the first part that fails. The logs are in `out-7.4/log/`.

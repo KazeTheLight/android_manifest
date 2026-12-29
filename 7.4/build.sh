@@ -35,6 +35,15 @@ fi
 PAHOLE=$(ls "$TOP"/prebuilts/kernel-build-tools/linux*/bin/pahole 2>/dev/null | head -1)
 [ -n "$PAHOLE" ] || die "pahole is missing"
 
+# With ccache installed, files that did not change are not compiled again. CCACHE=0 turns it off.
+# It runs under the name clang, so that make, Kconfig and the vendor Makefiles see the same CC as without it.
+rm -rf "$OUT/tools/ccache"
+if [ "${CCACHE:-1}" != 0 ] && command -v ccache > /dev/null; then
+	mkdir -p "$OUT/tools/ccache" && ln -s "$(command -v ccache)" "$OUT/tools/ccache/clang"
+	export PATH=$OUT/tools/ccache:$PATH CCACHE_COMPILERCHECK=string:$LLVM_SHA CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-4G}
+	say "using $(ccache --version | head -1)"
+fi
+
 export TZ=UTC KBUILD_BUILD_VERSION=1
 export ARCH=arm64 LC_ALL=C KCFLAGS=-D__ANDROID_COMMON_KERNEL__ KBUILD_GENDWARFKSYMS_STABLE=1
 export RUSTC_FORCE_RUSTC_VERSION=rustc-android TARGET_BUILD_VARIANT=user
