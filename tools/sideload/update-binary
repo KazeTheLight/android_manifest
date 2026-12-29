@@ -1,0 +1,63 @@
+#!/system/bin/sh
+# Kernel package for the recovery of klee: adb sideload. Nothing is written before every check has passed,
+# and all partitions are put back if one of them cannot be written.
+FD=$2; ZIP=$3; T=/tmp/kone; BN=${KONE_BYNAME:-/dev/block/by-name}
+ui() { echo "ui_print $*" >> /proc/self/fd/$FD; echo "ui_print" >> /proc/self/fd/$FD; echo "kone: $*" >&2; }
+stop() { ui " "; ui "GAGAL: $*"; ui "Tidak ada partisi yang diubah."; rm -rf $T; exit 1; }
+sum() { head -c "$2" "$1" | sha256sum | cut -c1-64; }
+size() { blockdev --getsize64 "$1" 2>/dev/null || echo 0; }
+
+rm -rf $T; mkdir -p $T/old || exit 1; cd $T || exit 1
+unzip -p "$ZIP" kernel.conf > kernel.conf 2>/dev/null; [ -s kernel.conf ] || stop "isi zip tidak lengkap"
+. ./kernel.conf
+ui "================================"; ui " $TITLE"; ui " $NOTE"; ui "================================"
+dev=$(getprop ro.product.vendor.device); [ "$dev" = "$DEVICE" ] || stop "zip ini untuk $DEVICE, HP ini '$dev'"
+build=$(getprop ro.build.version.incremental); [ "$build" = "$BUILD" ] || stop "zip ini untuk ROM build $BUILD, HP ini '$build'"
+[ "$(getprop init.svc.zygote)" = running ] && stop "pasang dari recovery, bukan dari Android"
+SLOT=$(getprop ro.boot.slot_suffix); case $SLOT in _a) N=0 ;; _b) N=1 ;; *) stop "slot tidak terbaca" ;; esac
+
+# An unfinished system update keeps parts of the logical partitions elsewhere
+mkdir -p meta; if mount -t ext4 -o ro,noload $BN/metadata meta 2>/dev/null || mount -t f2fs -o ro $BN/metadata meta 2>/dev/null; then
+  s=$(wc -c < meta/ota/state 2>/dev/null); b=0; [ -e meta/ota/snapshot-boot ] && b=1; umount meta
+  [ "${s:-0}" -gt 0 -o $b = 1 ] && stop "update sistem belum selesai. Nyalakan Android dulu sampai selesai"
+elif [ -e /metadata/ota ]; then [ -s /metadata/ota/state -o -e /metadata/ota/snapshot-boot ] && stop "update sistem belum selesai. Nyalakan Android dulu sampai selesai"
+else stop "partisi metadata tidak terbaca"; fi
+
+ui "Membuka dan memeriksa file..."
+unzip -p "$ZIP" tools/lpmap > lpmap && chmod 755 lpmap || stop "alat tidak bisa dibuka"
+for p in $PARTS; do
+  eval "want=\$SHA_$p; len=\$LEN_$p"; unzip -p "$ZIP" images/$p.img > $p.img || stop "$p tidak bisa dibuka (memori penuh?)"
+  [ "$(wc -c < $p.img)" = "$len" ] && [ "$(sha256sum $p.img | cut -c1-64)" = "$want" ] || stop "$p rusak. Kirim ulang zip-nya"
+done
+
+ui "Memeriksa partisi slot $SLOT..."
+for p in $PARTS; do
+  eval "len=\$LEN_$p"
+  case $p in
+    *_dlkm) d=/dev/block/mapper/$p$SLOT
+      if [ ! -e $d ]; then ./lpmap $BN/super $N $p$SLOT map > map.txt 2> map.err || stop "$p: $(cat map.err)"; d=$(sed -n 's/^device //p' map.txt); fi ;;
+    *) d=$BN/$p$SLOT ;;
+  esac
+  [ -e "$d" ] || stop "partisi $p tidak ada"; have=$(size $d)
+  [ "$have" -ge "$len" ] || stop "$p butuh $len byte, partisinya cuma $have. Pasang sekali lewat fastboot dulu"
+  grep -q "^$(readlink -f $d) " /proc/mounts && stop "$p sedang dipakai"
+  blockdev --setrw $d 2>/dev/null; echo "$p $d $have" >> parts
+done
+ui "Mencadangkan kernel yang sekarang..."
+while read -r p d have; do cat $d > old/$p.img && [ "$(wc -c < old/$p.img)" = "$have" ] || stop "$p tidak bisa dicadangkan"; done < parts
+
+put() { # FILE DEVICE LENGTH
+  dd if="$1" of="$2" bs=1048576 conv=fsync 2>/dev/null || return 1; sync; echo 3 > /proc/sys/vm/drop_caches; [ "$(sum "$2" "$3")" = "$(sum "$1" "$3")" ]; }
+ui "Memasang. Jangan cabut kabel..."
+bad=; while read -r p d have; do eval "len=\$LEN_$p"; if put $p.img $d $len; then ui "  OK $p"; else bad=$p; break; fi; done < parts
+if [ -n "$bad" ]; then
+  ui "GAGAL menulis $bad. Mengembalikan kernel lama..."; left=
+  while read -r p d have; do
+    echo 3 > /proc/sys/vm/drop_caches; [ "$(sum $d $have)" = "$(sum old/$p.img $have)" ] && continue	# was never changed
+    put old/$p.img $d $have || put old/$p.img $d $have || left="$left $p"
+  done < parts
+  if [ -z "$left" ]; then ui "Kernel lama sudah kembali."; else ui "TIDAK kembali:$left. JANGAN reboot ke Android, pakai fastboot."; fi
+  rm -rf $T; exit 1
+fi
+ui " "; ui "SELESAI: $TITLE"; ui "Sekarang pilih Reboot system now."
+rm -rf $T; exit 0

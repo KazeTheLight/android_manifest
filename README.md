@@ -10,7 +10,7 @@ encrypted data opened. Sleep, battery, calls, GPS, NFC and long use are not test
 | [7.4/](7.4/README.md) | get the sources and build |
 | [docs/packaging.md](docs/packaging.md) | make images, test them, flash them, go back |
 | [docs/porting-7.4.md](docs/porting-7.4.md) | what changed from 7.3 to 7.4 and what it broke |
-| [tools/](tools) | packing, binary checks, QEMU tests, root module |
+| [tools/](tools) | packing, binary checks, QEMU tests, root module, zip for adb sideload |
 | branch [`skills`](https://github.com/KazeTheLight/android_manifest/tree/skills) | the same knowledge as agent skills, for any version |
 
 Sources: `experimental-7.4` of
