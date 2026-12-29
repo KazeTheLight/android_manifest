@@ -7,6 +7,14 @@ on:
 permissions:
   contents: read
 jobs:
+  sideload-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/sideload/build-tools.sh ~/tools
+      - uses: actions/upload-artifact@v4
+        with: {name: sideload-tools-arm64, path: ~/tools, retention-days: 14}
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 340
@@ -50,6 +58,16 @@ jobs:
           key: ${{ env.CCACHE_KEY }}
       - name: Pack
         run: cd ~/klee && .repo/manifests/tools/test.sh pack
+      # The root module fits only this build, so it is made here. It is tested outside, with the owner's own init_boot.
+      - name: Root module
+        run: cd ~/klee && KSU_REPO=https://github.com/${{ github.repository_owner }}/K-One-Manager .repo/manifests/tools/root/build.sh caea0e21
+      - name: Parts for the sideload zip
+        run: |
+          mkdir -p ~/parts && cd ~/parts && cp ~/klee/out-7.4/root/kernelsu.ko . && cp ~/klee-work/kcfi-*.txt .
+          tar -C ~/klee-work/t/pack -cf - w out/Image out/vendor_dlkm.img out/system_dlkm.img | zstd -q -10 -T0 -o pack.tar.zst
+          tar -C ~/klee/out-7.4 -cf - kernel/usr/include root/src/uapi root/src/kernel/include | zstd -q -10 -T0 -o headers.tar.zst; ls -l
+      - uses: actions/upload-artifact@v4
+        with: {name: klee-7.4-parts-untested, path: ~/parts, retention-days: 14, compression-level: 0}
       - name: QEMU
         run: cd ~/klee && .repo/manifests/tools/test.sh base fh recovery fastbootd panic oops lock konsol hang modules
       - name: Encrypted data
@@ -62,6 +80,7 @@ jobs:
           name: logs
           path: |
             ~/klee/out-7.4/log
+            ~/klee/out-7.4/root/build.log
             ~/klee-work/t/out-*
             ~/klee-work/kcfi-*.txt
             ~/klee-work/encrypted-data/log-*.txt
