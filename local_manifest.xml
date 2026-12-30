@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+    <!-- POCO X8 Pro (klee): ShinkaiProject with Linux 7.4, built from source with the ROM -->
+    <remote name="klee-blobs" fetch="https://github.com/xiaomi-klee-devs" />
+    <remote name="kaze" fetch="https://github.com/KazeTheLight" />
+
+    <!-- Linux 7.4: sources, device modules, vendor modules, pahole and the build script that the ROM calls -->
+    <project name="android_kernel" path="kernel/platform/kernel-7.4/kernel-7.4" remote="kaze" revision="rom/klee-7.4" clone-depth="1" />
+    <project name="android_kernel_device_modules" path="kernel/platform/kernel-7.4/kernel_device_modules-7.4" remote="kaze" revision="rom/klee-7.4" clone-depth="1" />
+    <project name="android_vendor_mediatek_kernel_modules" path="kernel/platform/kernel-7.4/vendor/mediatek/kernel_modules" remote="kaze" revision="rom/klee-7.4" clone-depth="1" />
+    <project name="kernel/prebuilts/build-tools" path="kernel/platform/kernel-7.4/prebuilts/kernel-build-tools" remote="aosp" revision="main-kernel-2026" clone-depth="1" />
+    <project name="android_manifest" path="kernel/platform/kernel-7.4/build" remote="kaze" revision="rom/klee-7.4" clone-depth="1">
+        <copyfile src="rom/bazel" dest="kernel/platform/kernel-7.4/tools/bazel" />
+        <copyfile src="rom/find-ignore" dest="kernel/platform/kernel-7.4/.find-ignore" />
+    </project>
+
+    <!-- Device core repos -->
+    <project name="android_device_xiaomi_klee" path="device/xiaomi/klee" remote="kaze" revision="shinkai-7.4" />
+    <project name="android_device_xiaomi_klee-miuicamera" path="device/xiaomi/klee-miuicamera" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_vendor_xiaomi_klee" path="vendor/xiaomi/klee" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_vendor_xiaomi_klee-miuicamera" path="vendor/xiaomi/klee-miuicamera" remote="klee-blobs" revision="lineage-24.0" />
+
+    <!-- Misc Dependencies -->
+    <project name="android_hardware_xiaomi" path="hardware/xiaomi" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_hardware_mediatek" path="hardware/mediatek" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_device_mediatek_sepolicy_vndr" path="device/mediatek/sepolicy_vndr" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="android_vendor_private_keys" path="vendor/private/keys" remote="klee-blobs" revision="lineage-24.0" />
+    <project name="packages_halcyon_apps_Dolby" path="packages/halcyon/apps/Dolby" remote="klee-blobs" revision="17.0" />
+</manifest>
