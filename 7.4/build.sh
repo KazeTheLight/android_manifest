@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build the 7.4 kernel, the klee device modules and the vendor modules.
-# Run it from the top of the tree:  .repo/manifests/7.4/build.sh [kernel|device|vendor]
+# Run it from the top of the tree:  .repo/manifests/7.4/build.sh [kernel|device|vendor|dtb]
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 TOP=$PWD
@@ -111,9 +111,16 @@ build_vendor() {
 	done < "$HERE/vendor-modules.txt"
 }
 
+# The device trees of klee: the dtb of vendor_boot and the one that the bootloader takes from the dtbo partition.
+build_dtb() {
+	local t=../kernel_device_modules-7.4/arch/arm64/boot/dts d; say "device trees"
+	mkdir -p "$OUT/dtb"; mmake dtstree="$t" mediatek/xiaomi_mt6899_common.dtb mediatek/klee.dtb > "$OUT/log/dtb.log" 2>&1 || fail "$OUT/log/dtb.log"
+	for d in xiaomi_mt6899_common klee; do cp "$OUT/modules/$t/mediatek/$d.dtb" "$OUT/dtb/"; done
+}
+
 case $STEP in
 all) build_kernel; build_device; build_vendor ;;
-kernel|device|vendor) "build_$STEP" ;;
+kernel|device|vendor|dtb) "build_$STEP" ;;
 *) die "unknown step $STEP" ;;
 esac
 say "done: $(find "$OUT"/{kernel,modules,device,vendor-modules} -name '*.ko' | wc -l) modules, image in $OUT/kernel/arch/arm64/boot"
