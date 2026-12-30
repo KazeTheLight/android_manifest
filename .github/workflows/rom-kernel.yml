@@ -1,0 +1,53 @@
+name: Kernel as a ROM builds it
+on:
+  push:
+    branches: [rom/klee-7.4]
+    paths: ['rom/**', '7.4/**', '.github/workflows/rom-kernel.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+# Calls rom/bazel the way vendor/lineage/build/tasks/kernel.mk does: no network, sources read-only, a short PATH.
+jobs:
+  rom:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    steps:
+      - name: Prepare
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo apt-get update -qq; sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libelf-dev zlib1g-dev rsync cpio lz4 openssl device-tree-compiler kmod >/dev/null
+          mkdir -p ~/bin ~/rom; curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o ~/bin/repo; chmod +x ~/bin/repo
+          git config --global user.name ci; git config --global user.email ci@localhost; git config --global color.ui false
+      - name: Sync the kernel projects of the local manifest
+        run: |
+          cd ~/rom; git init -q -b main ~/m; printf '<manifest>\n<remote name="aosp" fetch="https://android.googlesource.com"/>\n<default revision="main" remote="aosp"/>\n</manifest>\n' > ~/m/default.xml
+          git -C ~/m add -A; git -C ~/m commit -qm m; ~/bin/repo init -q -u ~/m -b main
+          git clone -q -b android/shinkai-7.4 "https://github.com/$GITHUB_REPOSITORY_OWNER/android_manifest" ~/lm; mkdir -p .repo/local_manifests
+          python3 - <<'P'
+          import os,xml.etree.ElementTree as T
+          h=os.path.expanduser; t=T.parse(h('~/lm/local_manifest.xml')); r=t.getroot()
+          for p in r.findall('project'):
+              if not p.get('path').startswith('kernel/platform/'): r.remove(p)
+          t.write(h('~/rom/.repo/local_manifests/klee.xml'))
+          P
+          ~/bin/repo sync -q -j4 --no-clone-bundle --no-tags; ls -la kernel/platform/kernel-7.4 kernel/platform/kernel-7.4/tools
+      - name: Fetch the compiler
+        run: ~/rom/kernel/platform/kernel-7.4/build/rom/setup.sh
+      - name: Build
+        run: |
+          cat > ~/jail.sh <<'P'
+          set -e; cd "$1"; mount --bind "$PWD" "$PWD"; cd "$1"; mount -o remount,ro,bind "$PWD"; mkdir -p /tmp/o; mount --bind /tmp/o out
+          ! touch kernel/x 2>/dev/null || { echo "the sources are writable"; exit 1; }
+          ! curl -s -m 5 https://github.com >/dev/null || { echo "there is a network"; exit 1; }
+          O=$PWD/out; cd kernel/platform/kernel-7.4; export PATH=/nonexistent:/usr/bin:/bin
+          for t in klee_uapi_headers_dist klee_dist; do d=$O/$t; mkdir -p "$d"; /usr/bin/time -f "$t %E" ./tools/bazel --output_user_root="$O/bz-$t" --output_root="$O/bz-$t" run --experimental_convenience_symlinks=ignore --cpu=arm64 --config=stamp //kernel-7.4:$t -- --destdir="$d"; done
+          P
+          mkdir -p ~/rom/out; sudo apt-get install -y -qq time >/dev/null; sudo unshare -mn bash ~/jail.sh ~/rom 2>&1 | grep -vE '^  (CC|LD|AR)' | tail -60; exit ${PIPESTATUS[0]}
+      - name: Check
+        run: |
+          cd /tmp/o/klee_dist; ls | grep -vc '\.ko$'; echo "modules $(ls *.ko | wc -l)"; wc -l system_dlkm.modules.load
+          for f in Image Image.lz4 System.map dtb.img dtbo.img; do [ -s $f ] || { echo "$f is missing"; exit 1; }; done; strings Image | grep -m1 'Linux version'
+          [ "$(ls *.ko | wc -l)" = "$(grep -vcE '^(#|\[|$)' ~/rom/kernel/platform/kernel-7.4/build/rom/modules.txt)" ]
+          tar tzf ../klee_uapi_headers_dist/kernel-uapi-headers.tar.gz | grep -c '^usr/include/linux/'
+          for f in dtb dtbo; do tail -c +65 $f.img > /tmp/$f.dtb; dtc -q -I dtb -O dtb -o /dev/null /tmp/$f.dtb; done; fdtoverlay -i /tmp/dtb.dtb -o /tmp/merged.dtb /tmp/dtbo.dtb; ls -l /tmp/merged.dtb
+          b=/tmp/dep/lib/modules/0.0; mkdir -p $b; cp *.ko $b; sudo depmod -ae -F System.map -b /tmp/dep 0.0 2>&1 | tee /tmp/dep.txt | head; ! grep -q "needs unknown" /tmp/dep.txt
