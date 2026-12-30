@@ -1,0 +1,36 @@
+#!/bin/bash
+# The ROM builds a "kernel platform" by calling tools/bazel (vendor/lineage/build/tasks/kernel.mk, TARGET_KERNEL_PLATFORM_TARGET).
+# This stands in for Bazel and runs our own 7.4/build.sh, so a ROM gets the same kernel as a build outside it.
+#   tools/bazel --output_root=DIR ... run ... //kernel-7.4:klee_dist               -- --destdir=DIR   Image, modules, dtb, dtbo
+#   tools/bazel --output_root=DIR ... run ... //kernel-7.4:klee_uapi_headers_dist  -- --destdir=DIR   user space headers
+# The ROM build has no network and may only write below out/, so everything happens in a copy below --output_root.
+set -e -o pipefail
+SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); V=7.4
+for a in "$@"; do case $a in --output_root=*) ROOT=${a#*=} ;; --destdir=*) DEST=${a#*=} ;; //*:*) TARGET=${a##*:} ;; esac; done
+die() { echo "klee kernel: $*" >&2; exit 1; }
+[ -n "$ROOT" ] && [ -n "$DEST" ] && [ -n "$TARGET" ] || die "called without --output_root, --destdir or a target"
+mkdir -p "$ROOT" "$DEST"; ROOT=$(cd "$ROOT" && pwd); DEST=$(cd "$DEST" && pwd); W=$ROOT/klee
+# Soong puts a restricted PATH in front. The kernel needs the tools of the host.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=$ROOT/home; mkdir -p "$HOME" "$W"
+unset CC CXX LD AR NM OBJCOPY OBJDUMP STRIP CFLAGS CXXFLAGS LDFLAGS MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES OUT OUT_DIR TOP ARCH CROSS_COMPILE KERNEL_SRC KERNELRELEASE LD_LIBRARY_PATH PYTHONPATH PERL5LIB
+TC=$(sed -n 's/^LLVM_VER=//p' "$SRC/build/$V/build.sh")
+[ -x "$SRC/prebuilts/$TC/bin/clang" ] && [ -x "$SRC/prebuilts/klee-tools/bin/bindgen" ] || die "the compiler is missing. Run: $SRC/build/rom/setup.sh"
+
+if [[ $TARGET == *_uapi_headers_dist ]]; then
+	H=$ROOT/headers; rm -rf "$H"; mkdir -p "$H/o"
+	PATH=$SRC/prebuilts/$TC/bin:$PATH make -s -C "$SRC/kernel-$V" O="$H/o" ARCH=arm64 LLVM=1 -j"$(nproc)" INSTALL_HDR_PATH="$H/usr" headers_install > "$H/log" 2>&1 || { tail -n 30 "$H/log" >&2; die "headers_install failed"; }
+	tar -C "$H" -czf "$DEST/kernel-uapi-headers.tar.gz" usr; exit
+fi
+
+exec 9> "$ROOT/lock"; flock 9
+for d in "kernel-$V" "kernel_device_modules-$V" vendor/mediatek/kernel_modules build; do
+	# files that the build itself writes into the sources (Module.symvers) stay
+	mkdir -p "$W/$d"; rsync -a --delete --exclude=/.git --exclude=Module.symvers "$SRC/$d/" "$W/$d/"
+done
+mkdir -p "$W/prebuilts" "$W/out-$V/tools"; ln -sfn "$SRC/prebuilts/$TC" "$W/prebuilts/$TC"; ln -sfn "$SRC/prebuilts/kernel-build-tools" "$W/prebuilts/kernel-build-tools"; ln -sfn "$SRC/prebuilts/klee-tools/bin" "$W/out-$V/tools/bin"
+# ccache only helps when the ROM build uses it too: its folder is read-only otherwise
+if [ -z "$CCACHE_DIR" ] || ! ( : > "$CCACHE_DIR/.klee" ) 2>/dev/null; then export CCACHE=0; else rm -f "$CCACHE_DIR/.klee"; fi
+cd "$W"; rc=0; build/$V/build.sh 2>&1 | tee "$ROOT/build.log" || rc=$?
+if [ $rc != 0 ]; then for l in $(ls -t out-$V/log/*.log 2>/dev/null | head -n 1); do echo "--- $l" >&2; tail -n 40 "$l" >&2; done; die "the kernel build failed"; fi
+build/$V/build.sh dtb || { tail -n 30 out-$V/log/dtb.log >&2; die "the device tree build failed"; }
+python3 build/rom/dist.py "$W/out-$V" "$DEST" "$W/prebuilts/$TC/bin/llvm-strip"
