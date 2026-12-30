@@ -16,6 +16,12 @@ The host needs these packages for the kernel, besides those of Android:
 ```
 sudo apt install build-essential bc bison flex libssl-dev libelf-dev zlib1g-dev rsync cpio lz4 openssl
 ```
+The device tree is private, so git on the build machine must be signed in to an account that can read it:
+```
+gh auth login --hostname github.com --git-protocol https
+gh auth setup-git
+git ls-remote https://github.com/KazeTheLight/android_device_xiaomi_klee shinkai-7.4     # must print one line
+```
 ```
 repo init --depth=1 -u https://github.com/ShinkaiProject/shinkai_manifest.git -b heptakaideka-deuteros --git-lfs --no-repo-verify
 git clone https://github.com/KazeTheLight/android_manifest .repo/local_manifests -b android/shinkai-7.4
