@@ -1,0 +1,6 @@
+# no screen and no serial console yet: nothing to log in on but ssh
+::sysinit:/sbin/openrc sysinit
+::sysinit:/sbin/openrc boot
+::wait:/sbin/openrc default
+::ctrlaltdel:/sbin/reboot
+::shutdown:/sbin/openrc shutdown

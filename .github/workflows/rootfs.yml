@@ -1,0 +1,44 @@
+name: Root file system for the dual boot
+on:
+  push:
+    branches: ['pmos/**']
+    paths: ['tools/rootfs/**', '.github/workflows/rootfs.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build in alpine:edge
+        run: docker run --rm -v "$PWD/tools/rootfs:/src:ro" -v "$HOME/out:/out" alpine:edge sh /src/build.sh /out
+      - uses: actions/upload-artifact@v4
+        with: {name: klee-rootfs, path: ~/out, retention-days: 14, compression-level: 0}
+  boot:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: bash tools/setup.sh
+      - uses: actions/download-artifact@v4
+        with: {name: klee-rootfs, path: ~/rootfs}
+      - name: Kernel from the last build that passed
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" -w build-7.4.yml -s success -L 1 --json databaseId -q '.[0].databaseId')
+          echo "build run $id"; gh run download "$id" -R "$GITHUB_REPOSITORY" -n klee-7.4-pack -D ~/art; zstd -q -d ~/rootfs/rootfs.ext4.zst
+      - name: Dual boot with this root file system
+        run: ROOTFS=~/rootfs/rootfs.ext4 bash tools/dualboot/test.sh ~/art
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rootfs-boot-logs
+          path: ~/klee-work/dualboot/log-*.txt
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# The dual boot's guard (kone-jaga) restarts the phone to Android unless the system reports that it is up.
+description="Report to the dual boot guard that the system is up"
+
+depend() {
+	after sshd dnsmasq networking
+}
+
+start() {
+	ebegin "Reporting to the dual boot guard"
+	pkill -USR1 kone-jaga
+	# the QEMU test asks for a line on the console and for the way back
+	if grep -q 'kone.uji=1' /proc/cmdline; then
+		echo "@@PMOS asli hidup sshd=$(pidof sshd | wc -w) pid_max=$(cat /proc/sys/kernel/pid_max) os=$(. /etc/os-release; echo "$ID") usb=$(ls /sys/class/net | tr '\n' ',')" > /dev/console
+		(sleep 3; reboot) &
+	fi
+	eend 0
+}

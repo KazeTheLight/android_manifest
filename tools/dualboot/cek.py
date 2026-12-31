@@ -19,6 +19,7 @@ RUNS = {
     'kosong': ('request, but pmos is empty: back to Android', [A0, ASK, LOCK, r'kone-pmos: DARURAT: partisi pmos tidak berisi', HOME, A1, FREE, END], [r'@@PMOS'], set()),
     'lama':   ('the words of a request earlier in the log, then a plain restart: Android', [A0, A1, FREE, END], [r'kone-pmos', ASK], set()),
     'modul':  ('request, with the modules of the phone', [A0, ASK, r'kone-pmos: modul: \d+ dimuat, 0 gagal', LOCK, IN, r'@@PMOS rootfs', r'@@PMOS tulis 1', UP, SHUT, A1, FREE, END], [r'TERPASANG', r'DARURAT', r'K-HANG restart', DEAD, r'TEMBUS'], {'pmos'}),
+    'asli':   ('request, with the real root file system', [A0, ASK, LOCK, IN, r'@@PMOS asli hidup sshd=[1-9]\d* pid_max=32768 os=alpine', A1, FREE, END], [r'DARURAT', DEAD], set()),
 }
 for n, (what, want, never, must) in RUNS.items():
     f = f'{W}/log-{n}.txt'
@@ -32,6 +33,7 @@ for n, (what, want, never, must) in RUNS.items():
     err += ['must not happen: ' + x for x in never if re.search(x, t)]
     if len(re.findall(ASK, t)) > 1: err.append('the request was honoured more than once')
     if 'KOTOR' in t: err.append('something was left behind for Android')
+    if n == 'asli' and not re.search(UP, t): err.append('the root file system did not report to the guard')
     if n == 'modul' and 'K-HANG tidak aktif' not in t: err.append('the hang recorder did not stand down')
     err += ['crash: ' + x.strip()[:150] for x in CRASH.findall(t)[:3]]
     a = dict(x.split('=') for x in open(f'{W}/awal-{n}.txt').read().split()); b = dict(x.split('=') for x in open(f'{W}/akhir-{n}.txt').read().split())
@@ -42,6 +44,6 @@ for n, (what, want, never, must) in RUNS.items():
     print(('FAIL' if err else 'PASS'), n + ':', what, '| disk changed:', ' '.join(sorted(ch)) or 'nothing')
     for e in err: print('     ', e)
     for e in ev:
-        if err or re.search(r'modul:|K-HANG (?!P |R |S |C )', e): print('      >', e[:170])
+        if err or re.search(r'modul:|asli|K-HANG (?!P |R |S |C )', e): print('      >', e[:170])
     if err: print(t[-1500:]); bad = 1
 sys.exit(bad)

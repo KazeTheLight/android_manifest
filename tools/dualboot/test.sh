@@ -108,4 +108,15 @@ P
 }
 run baik baik minta & run biasa baik & run tanpa tanpa minta & run kosong kosong minta & run lama baik minta-lama & run macet baik minta cmd=uji=macet &
 [ -f "$art/vb/modules.load" ] && { run modul baik minta modul jaga=800 & } || echo "no vb/ in $art: the run with modules is skipped"
+# ROOTFS=image : one more run, with a real root file system in the partition pmos (see tools/rootfs)
+asli() { local pm s t0=$SECONDS; pm=$((($(stat -c %s "$ROOTFS") >> 20) + 1)); s=$((pm + 16))
+  python3 "$HERE/mklp.py" super-asli.img $s system_a:8:sys.bin "pmos:$pm:$ROOTFS" > /dev/null; truncate -s $((s + 16))M disk-asli.img
+  python3 "$HERE/mkgpt.py" disk-asli.img 4096 super:1:$s userdata:$((s + 1)):8 uji:$((s + 9)):1 nvram:$((s + 10)):1 nvdata:$((s + 11)):1 protect1:$((s + 12)):1
+  dd if=super-asli.img of=disk-asli.img bs=1M seek=1 conv=notrunc,sparse status=none; dd if=data.bin of=disk-asli.img bs=1M seek=$((s + 1)) conv=notrunc status=none
+  echo "userdata=$(dd if=disk-asli.img bs=1M skip=$((s + 1)) count=8 status=none | sha256sum | cut -c1-16)" > awal-asli.txt
+  sudo cp -a rd rd-asli; sudo touch rd-asli/minta; echo 400 | sudo tee rd-asli/pmos/jaga > /dev/null; (cd rd-asli && sudo find . | sudo cpio -o -H newc --quiet | gzip -1 > ../rd-asli.gz)
+  timeout 900 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -accel tcg,thread=multi -smp 2 -m 2048 -nographic -kernel "$img" -initrd rd-asli.gz \
+    -device ufs,serial=klee,id=u0 -drive file=disk-asli.img,format=raw,if=none,id=a -device ufs-lu,drive=a,bus=u0,lun=0 -append "$CMD kone.uji=1" < /dev/null > log-asli.txt 2>&1 || echo "qemu asli: rc $?" >> log-asli.txt
+  echo "userdata=$(dd if=disk-asli.img bs=1M skip=$((s + 1)) count=8 status=none | sha256sum | cut -c1-16)" > akhir-asli.txt; echo "run asli: finished after $((SECONDS - t0)) s"; }
+[ -f "$ROOTFS" ] && { asli & }
 wait; python3 "$HERE/cek.py" "$W"

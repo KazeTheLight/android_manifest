@@ -1,0 +1,8 @@
+auto lo
+iface lo inet loopback
+
+# the first stage brought the USB network up already; this keeps its address
+auto usb0
+iface usb0 inet static
+	address 172.16.42.1
+	netmask 255.255.255.0
