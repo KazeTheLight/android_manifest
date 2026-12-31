@@ -3,7 +3,7 @@ import sys, re, os
 W = sys.argv[1]; bad = 0
 EV = re.compile(r'(@@[A-Z]+[^\r\n]*|kone-pilih: [^\r\n]*|kone-pmos: [^\r\n]*|kone-jaga: [^\r\n]*|K-HANG [^\r\n]*)')
 CRASH = re.compile(r'[^\r\n]*(?:Unable to handle|Internal error|Kernel panic|kernel BUG|CFI failure|Attempted to kill init|EXT4-fs error|I/O error)[^\r\n]*')
-A0, A1, END = r'@@ANDROID 0 BERSIH pmsg=ada', r'@@ANDROID 1 BERSIH pmsg=ada', r'@@SELESAI'
+A0, A1, END = r'@@ANDROID 0 BERSIH', r'@@ANDROID 1 BERSIH', r'@@SELESAI'
 ASK, IN, HOME = r'kone-pilih: the other system was asked', r'kone-pmos: masuk ke rootfs', r'kone-pmos: restart, kembali ke Android'
 UP, DEAD = r'kone-jaga: sistem melapor hidup', r'kone-jaga: tidak ada tanda hidup'
 LOCK = r'kone-pmos: kunci: \d+ disk dan partisi hanya-baca, termasuk: nvram nvdata protect1 userdata super'
@@ -16,7 +16,7 @@ RUNS = {
     'macet':  ('request, but the other system hangs: the guard restarts to Android', [A0, ASK, LOCK, IN, r'@@PMOS macet', DEAD, A1, FREE, END], [r'DARURAT', UP], set()),
     'tanpa':  ('request, but no partition pmos: back to Android', [A0, ASK, LOCK, r'kone-pmos: DARURAT: tidak ada partisi pmos', HOME, A1, FREE, END], [r'@@PMOS'], set()),
     'kosong': ('request, but pmos is empty: back to Android', [A0, ASK, LOCK, r'kone-pmos: DARURAT: partisi pmos tidak berisi', HOME, A1, FREE, END], [r'@@PMOS'], set()),
-    'lama':   ('request that is not the last thing written: Android', [A0, A1, FREE, END], [r'kone-pmos', ASK], set()),
+    'lama':   ('the words of a request earlier in the log, then a plain restart: Android', [A0, A1, FREE, END], [r'kone-pmos', ASK], set()),
     'modul':  ('request, with the modules of the phone', [A0, ASK, r'kone-pmos: modul: \d+ dimuat, 0 gagal', LOCK, IN, r'@@PMOS rootfs', r'@@PMOS tulis 1', UP, SHUT, A1, FREE, END], [r'TERPASANG', r'DARURAT', r'K-HANG restart', DEAD, r'TEMBUS'], {'pmos'}),
 }
 for n, (what, want, never, must) in RUNS.items():

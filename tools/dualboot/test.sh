@@ -4,15 +4,17 @@
 #
 # The phone is rebuilt in small: a disk with "super" (metadata, a stand-in for Android's system_a, the partition pmos),
 # "userdata", a counter, and nvram, nvdata and protect1 for the lock; an initrd laid out like init_boot, with a stand-in for the root tool's init and for Android's;
-# and the pmsg memory at the sizes of the phone. Every run starts cold, restarts warm, and ends when the stand-in for
+# and the memory for the kernel log at the sizes of the phone. Every run starts cold, restarts warm, and ends when the stand-in for
 # Android has come up a second time. Checked: who starts when, and which bytes of the disk changed.
 set -e; HERE=$(cd "$(dirname "$0")" && pwd); art=$(realpath "$1"); W=${KLEE_WORK:-$HOME/klee-work}/dualboot; sudo rm -rf "$W"; mkdir -p "$W"; cd "$W"
 img=$(find "$art" -name Image | head -n 1); [ -f "$img" ] || { echo "no Image in $art"; exit 1; }; X=aarch64-linux-gnu
+printf '#include <unistd.h>\n#include <sys/syscall.h>\n#include <linux/reboot.h>\nint main(int c, char **v) { sync(); return syscall(SYS_reboot, LINUX_REBOOT_MAGIC1, LINUX_REBOOT_MAGIC2, LINUX_REBOOT_CMD_RESTART2, c > 1 ? v[1] : ""); }\n' > ulang.c
+$X-gcc -static -Os -s -Wall -Werror -o ulang ulang.c	# "reboot WORD", as Android's init does it
 $X-gcc -static -Os -s -Wall -Werror -o pilih "$HERE/pilih.c"; $X-gcc -static -Os -s -Wall -Werror -o kone-jaga "$HERE/jaga.c"; $X-gcc -static -O2 -s -o lpmap "$HERE/../sideload/lpmap.c"; ls -l pilih kone-jaga lpmap | awk '{print $5, $9}'
 
 # --- the initrd, like init_boot on the phone: /init, the root tool's init, Android's init, and /pmos ---
 mkdir -p rd/pmos/bin rd/dev rd/proc rd/sys rd/lib/modules
-cp pilih rd/init; cp /opt/kt/busybox lpmap kone-jaga rd/pmos/; cp "$HERE/pmos-init" rd/pmos/init; chmod 755 rd/pmos/init
+cp pilih rd/init; cp ulang rd/ulang; cp /opt/kt/busybox lpmap kone-jaga rd/pmos/; cp "$HERE/pmos-init" rd/pmos/init; chmod 755 rd/pmos/init
 for a in $(cat /opt/kt/applets); do [ "$a" = busybox ] || ln -s ../busybox "rd/pmos/bin/$a"; done
 echo 6 > rd/pmos/tunggu; echo 400 > rd/pmos/batas-modul; echo 45 > rd/pmos/jaga
 sudo mknod rd/dev/console c 5 1; sudo mknod rd/dev/kmsg c 1 11; sudo mknod rd/dev/null c 1 3; sudo mknod rd/dev/urandom c 1 9
@@ -20,7 +22,7 @@ sudo mknod rd/dev/console c 5 1; sudo mknod rd/dev/kmsg c 1 11; sudo mknod rd/de
 printf '#!/pmos/busybox sh\n/pmos/busybox rm /init\n/pmos/busybox ln -s init.real /init\nexec /init\n' > rd/init.ksu
 cat > rd/init.real <<'I'
 #!/pmos/busybox sh
-# stands in for Android: counts its boots, asks for the other system once (if /minta is there), stops at the second boot
+# stands in for Android: counts its boots, restarts with "reboot pmos" once (if /minta is there), stops at the second boot
 export PATH=/pmos/bin
 k=BERSIH; [ -e /.kone-pilih ] && k=KOTOR-direktori; [ -e /proc/mounts ] && k=KOTOR-proc
 mount -t proc p /proc; [ "$(grep -vc '^rootfs \|^p /proc ' /proc/mounts)" = 0 ] || k="KOTOR-$(tr '\n' ';' < /proc/mounts)"
@@ -28,11 +30,12 @@ mount -t sysfs s /sys; mount -t tmpfs d /dev; mknod /dev/console c 5 1; mknod /d
 i=0; u=; while [ $i -lt 40 ]; do mdev -s; for e in /sys/class/block/*/uevent; do grep -qx PARTNAME=uji $e && u=/dev/$(sed -n 's/^DEVNAME=//p' $e); done; [ -n "$u" ] && break; sleep 1; i=$((i+1)); done
 [ -b "$u" ] || { echo "@@ANDROID tidak menemukan disk: $(for b in /sys/block/sd*; do echo "${b##*/}:$(cat $b/queue/logical_block_size):$(cat $b/size)"; done | tr '\n' ' ') $(ls /sys/class/block | tr '\n' ' ')"; poweroff -f; sleep 60; }
 n=$(dd if=$u bs=1 count=1 2>/dev/null); [ "$n" = 1 ] || n=0
-echo "@@ANDROID $n $k pmsg=$([ -c /dev/pmsg0 ] && echo ada || echo TIDAK)"
+echo "@@ANDROID $n $k"
 if [ $n = 0 ]; then
   printf 1 | dd of=$u bs=1 count=1 conv=notrunc 2>/dev/null; sync
-  [ -f /minta ] && printf '\nKONE-BOOT-ONCE=pmos\n' > /dev/pmsg0
-  [ -f /minta-lama ] && { printf '\nKONE-BOOT-ONCE=pmos\n' > /dev/pmsg0; dd if=/dev/zero bs=1024 count=80 2>/dev/null | tr '\0' x > /dev/pmsg0; }
+  [ -f /minta ] && { /ulang pmos; sleep 60; }
+  # the same words earlier in the log, from anybody, are not a request: only the way the boot ended counts
+  [ -f /minta-lama ] && { echo "reboot: Restarting system with command 'pmos'" > /dev/kmsg; i=0; while [ $i -lt 150 ]; do echo "<6>uji: baris lain $i ........................................................................" > /dev/kmsg; i=$((i+1)); done; }
   reboot -f; sleep 60
 fi
 # the lock of the other system must be gone: it lives in the kernel that ran then
