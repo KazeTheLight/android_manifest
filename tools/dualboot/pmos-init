@@ -46,7 +46,8 @@ kunci() {
 		blockdev --setro "/dev/$b" 2>/dev/null
 		if [ "$(cat "/sys/class/block/$b/ro" 2>/dev/null)" = 1 ]; then n=$((n + 1)); else bad="$bad $b"; fi
 	done
-	[ $n -gt 0 ] && [ -z "$bad" ] || { log "kunci: gagal untuk:$bad ($n terkunci)"; return 1; }
+	[ $n -gt 0 ] || [ -n "$bad" ] || { log "kunci: tidak ada disk sama sekali"; return 2; }
+	[ -z "$bad" ] || { log "kunci: gagal untuk:$bad ($n terkunci)"; return 1; }
 	for p in nvram nvdata nvcfg protect1 protect2 persist proinfo seccfg userdata metadata super; do
 		b=$(cari $p) || continue
 		[ "$(cat "/sys/class/block/${b##*/}/ro")" = 1 ] || { log "kunci: $p masih bisa ditulis"; return 1; }
@@ -141,21 +142,28 @@ usb() {
 	: > /tmp/udhcpd.leases; udhcpd /tmp/udhcpd.conf; telnetd -b 172.16.42.1 -l /pmos/bin/sh
 	log "USB: $u hidup, telnet 172.16.42.1"
 }
-usb
-
-# --- the root file system: the logical partition "pmos" in super ---
-t=0; s=
+# --- storage first: find super, map pmos, lock everything else. The shell over USB comes only behind the lock. ---
+t=0; s=; d=; salah=
 while [ $t -lt 40 ]; do mdev -s; s=$(cari super) && break; sleep 1; t=$((t + 1)); done
-[ -b "$s" ] || darurat "partisi super tidak ketemu"
-slot=0; grep -q 'androidboot.slot_suffix = "_b"' /proc/bootconfig 2>/dev/null && slot=1
-o=$(/pmos/lpmap "$s" $slot pmos map 2>&1) || darurat "tidak ada partisi pmos di super ($o)"
-d=$(echo "$o" | sed -n 's/^device //p')
-[ -b "$d" ] || darurat "partisi pmos tidak bisa dipetakan ($o)"
-log "partisi pmos: $(echo "$o" | sed -n 's/^size //p') byte di $s"
-
-kunci || darurat "penyimpanan Android tidak bisa dikunci, rootfs tidak dijalankan"
+if [ -b "$s" ]; then
+	slot=0; grep -q 'androidboot.slot_suffix = "_b"' /proc/bootconfig 2>/dev/null && slot=1
+	if o=$(/pmos/lpmap "$s" $slot pmos map 2>&1); then
+		d=$(echo "$o" | sed -n 's/^device //p')
+		if [ -b "$d" ]; then log "partisi pmos: $(echo "$o" | sed -n 's/^size //p') byte di $s"; else salah="partisi pmos tidak bisa dipetakan ($o)"; fi
+	else
+		salah="tidak ada partisi pmos di super ($o)"
+	fi
+else
+	salah="partisi super tidak ketemu"
+fi
+kunci; k=$?		# 2 = no disk at all, so nothing to protect; 1 = a disk refused the lock
+[ $k = 1 ] && salah="penyimpanan Android tidak bisa dikunci, rootfs dan shell tidak dijalankan"
 # some MediaTek kernel protections restart the phone when a pid above this shows up; the root file system must keep it
 echo 32768 > /proc/sys/kernel/pid_max
+[ $k = 1 ] || usb
+[ -z "$salah" ] || darurat "$salah"
+
+# --- the root file system: the logical partition "pmos" in super ---
 mount -t ext4 -o noatime "$d" /sysroot || mount -t f2fs -o noatime "$d" /sysroot || darurat "partisi pmos tidak berisi sistem berkas yang dikenal"
 [ -x /sysroot/sbin/init ] || { umount /sysroot; darurat "tidak ada /sbin/init di partisi pmos"; }
 
