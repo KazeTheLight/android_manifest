@@ -5,9 +5,16 @@
 #   - It never writes to a partition of Android and never mounts userdata. The one thing it mounts from storage is the
 #     logical partition "pmos" in super, which it finds by reading the metadata of super.
 #   - Whatever fails, the phone restarts after a while. Without a new request that restart lands in Android.
+#   - Before the root file system is mounted, every disk and partition of the phone is made read only in the kernel;
+#     only the mapped partition pmos stays writable. So the calibration and IMEI partitions (nvram, nvdata, nvcfg,
+#     protect1/2, persist, proinfo), seccfg, the bootloader, the rest of super and userdata cannot be opened for
+#     writing or mounted writable from the other system, and files in them cannot lose their SELinux labels.
+#     If the lock does not hold, the root file system is not started.
 #   - PID 1 never exits.
+#   - A hang counts as a failure: kone-jaga restarts the phone unless the root file system reports within the limit
+#     that it is up (pkill -USR1 kone-jaga).
 # Files next to it: /pmos/tunggu (seconds to stay in the rescue shell, default 180), /pmos/batas-modul (seconds the
-# modules get, default 90). What it does is in the kernel log, which Android shows after the restart
+# modules get, default 90), /pmos/jaga (seconds until the system must have reported, default 300). What it does is in the kernel log, which Android shows after the restart
 # (/sys/fs/pstore/console-ramoops-0, lines "kone-pmos").
 export PATH=/pmos/bin
 M=/lib/modules
@@ -27,6 +34,27 @@ echo on > /proc/sys/kernel/printk_devkmsg 2>/dev/null
 
 log() { echo "<5>kone-pmos: $*" > /dev/kmsg; echo "== $*"; }
 angka() { local n; n=$(cat "$1" 2>/dev/null); case $n in ''|*[!0-9]*) n=$2 ;; esac; echo "$n"; }
+# --- the lock: Android's storage read only; a mapped pmos alone stays writable. The rescue shell gets it too. ---
+cari() { local u; for u in /sys/class/block/*/uevent; do grep -qx "PARTNAME=$1" "$u" && { echo "/dev/$(sed -n 's/^DEVNAME=//p' "$u")"; return 0; }; done; return 1; }
+TERKUNCI=
+kunci() {
+	local b p n=0 bad=
+	TERKUNCI=1
+	for b in /sys/class/block/*; do
+		b=${b##*/}; case $b in dm-*|loop*|ram*|zram*) continue ;; esac
+		[ -b "/dev/$b" ] || continue
+		blockdev --setro "/dev/$b" 2>/dev/null
+		if [ "$(cat "/sys/class/block/$b/ro" 2>/dev/null)" = 1 ]; then n=$((n + 1)); else bad="$bad $b"; fi
+	done
+	[ $n -gt 0 ] && [ -z "$bad" ] || { log "kunci: gagal untuk:$bad ($n terkunci)"; return 1; }
+	for p in nvram nvdata nvcfg protect1 protect2 persist proinfo seccfg userdata metadata super; do
+		b=$(cari $p) || continue
+		[ "$(cat "/sys/class/block/${b##*/}/ro")" = 1 ] || { log "kunci: $p masih bisa ditulis"; return 1; }
+		bad="$bad $p"
+	done
+	for b in /sys/class/block/dm-*; do [ "$(cat "$b/ro" 2>/dev/null)" = 1 ] && { log "kunci: pmos ikut terkunci"; return 1; }; done
+	log "kunci: $n disk dan partisi hanya-baca, termasuk:$bad"
+}
 pulang() {
 	log "restart, kembali ke Android"
 	sync; reboot -f; sleep 20
@@ -35,14 +63,18 @@ pulang() {
 }
 darurat() {
 	local t=0 n l
+	[ -n "$TERKUNCI" ] || kunci
 	n=$(angka /pmos/tunggu 180)
+	echo $(($(cut -d. -f1 /proc/uptime) - U0 + n + 60)) > /tmp/jaga.batas	# the guard is the net below this wait
 	log "DARURAT: $1"
 	tail -n 25 /tmp/pmos.log | while read -r l; do echo "<6>kone-pmos| $l" > /dev/kmsg; done
 	log "menunggu $n detik lalu kembali ke Android (telnet 172.16.42.1; touch /tmp/tahan supaya tetap di sini)"
 	while [ $t -lt "$n" ] || [ -e /tmp/tahan ]; do sleep 1; t=$((t + 1)); done
 	pulang
 }
+U0=$(cut -d. -f1 /proc/uptime)
 log "mulai, kernel $(uname -r)"
+[ -x /pmos/kone-jaga ] && /pmos/kone-jaga "$(angka /pmos/jaga 300)" &
 
 # The test builds of this kernel restart to recovery when no Android shows up within two minutes, unless a recovery
 # runs. This is not Android, so a process with that name tells the recorder to stand down.
@@ -112,7 +144,6 @@ usb() {
 usb
 
 # --- the root file system: the logical partition "pmos" in super ---
-cari() { local u; for u in /sys/class/block/*/uevent; do grep -qx "PARTNAME=$1" "$u" && { echo "/dev/$(sed -n 's/^DEVNAME=//p' "$u")"; return 0; }; done; return 1; }
 t=0; s=
 while [ $t -lt 40 ]; do mdev -s; s=$(cari super) && break; sleep 1; t=$((t + 1)); done
 [ -b "$s" ] || darurat "partisi super tidak ketemu"
@@ -121,6 +152,10 @@ o=$(/pmos/lpmap "$s" $slot pmos map 2>&1) || darurat "tidak ada partisi pmos di 
 d=$(echo "$o" | sed -n 's/^device //p')
 [ -b "$d" ] || darurat "partisi pmos tidak bisa dipetakan ($o)"
 log "partisi pmos: $(echo "$o" | sed -n 's/^size //p') byte di $s"
+
+kunci || darurat "penyimpanan Android tidak bisa dikunci, rootfs tidak dijalankan"
+# some MediaTek kernel protections restart the phone when a pid above this shows up; the root file system must keep it
+echo 32768 > /proc/sys/kernel/pid_max
 mount -t ext4 -o noatime "$d" /sysroot || mount -t f2fs -o noatime "$d" /sysroot || darurat "partisi pmos tidak berisi sistem berkas yang dikenal"
 [ -x /sysroot/sbin/init ] || { umount /sysroot; darurat "tidak ada /sbin/init di partisi pmos"; }
 

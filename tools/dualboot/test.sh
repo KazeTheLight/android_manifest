@@ -3,18 +3,18 @@
 # vendor_boot modules as the pack step lays them out (vb/). Needs tools/setup.sh and sudo (device nodes in the initrd).
 #
 # The phone is rebuilt in small: a disk with "super" (metadata, a stand-in for Android's system_a, the partition pmos),
-# "userdata" and a counter; an initrd laid out like init_boot, with a stand-in for the root tool's init and for Android's;
+# "userdata", a counter, and nvram, nvdata and protect1 for the lock; an initrd laid out like init_boot, with a stand-in for the root tool's init and for Android's;
 # and the pmsg memory at the sizes of the phone. Every run starts cold, restarts warm, and ends when the stand-in for
 # Android has come up a second time. Checked: who starts when, and which bytes of the disk changed.
 set -e; HERE=$(cd "$(dirname "$0")" && pwd); art=$(realpath "$1"); W=${KLEE_WORK:-$HOME/klee-work}/dualboot; sudo rm -rf "$W"; mkdir -p "$W"; cd "$W"
 img=$(find "$art" -name Image | head -n 1); [ -f "$img" ] || { echo "no Image in $art"; exit 1; }; X=aarch64-linux-gnu
-$X-gcc -static -Os -s -Wall -Werror -o pilih "$HERE/pilih.c"; $X-gcc -static -O2 -s -o lpmap "$HERE/../sideload/lpmap.c"; ls -l pilih lpmap | awk '{print $5, $9}'
+$X-gcc -static -Os -s -Wall -Werror -o pilih "$HERE/pilih.c"; $X-gcc -static -Os -s -Wall -Werror -o kone-jaga "$HERE/jaga.c"; $X-gcc -static -O2 -s -o lpmap "$HERE/../sideload/lpmap.c"; ls -l pilih kone-jaga lpmap | awk '{print $5, $9}'
 
 # --- the initrd, like init_boot on the phone: /init, the root tool's init, Android's init, and /pmos ---
 mkdir -p rd/pmos/bin rd/dev rd/proc rd/sys rd/lib/modules
-cp pilih rd/init; cp /opt/kt/busybox lpmap rd/pmos/; cp "$HERE/pmos-init" rd/pmos/init; chmod 755 rd/pmos/init
+cp pilih rd/init; cp /opt/kt/busybox lpmap kone-jaga rd/pmos/; cp "$HERE/pmos-init" rd/pmos/init; chmod 755 rd/pmos/init
 for a in $(cat /opt/kt/applets); do [ "$a" = busybox ] || ln -s ../busybox "rd/pmos/bin/$a"; done
-echo 6 > rd/pmos/tunggu; echo 400 > rd/pmos/batas-modul
+echo 6 > rd/pmos/tunggu; echo 400 > rd/pmos/batas-modul; echo 45 > rd/pmos/jaga
 sudo mknod rd/dev/console c 5 1; sudo mknod rd/dev/kmsg c 1 11; sudo mknod rd/dev/null c 1 3; sudo mknod rd/dev/urandom c 1 9
 # the root tool's init does exactly this after loading its module
 printf '#!/pmos/busybox sh\n/pmos/busybox rm /init\n/pmos/busybox ln -s init.real /init\nexec /init\n' > rd/init.ksu
@@ -34,19 +34,29 @@ if [ $n = 0 ]; then
   [ -f /minta-lama ] && { printf '\nKONE-BOOT-ONCE=pmos\n' > /dev/pmsg0; dd if=/dev/zero bs=1024 count=80 2>/dev/null | tr '\0' x > /dev/pmsg0; }
   reboot -f; sleep 60
 fi
+# the lock of the other system must be gone: it lives in the kernel that ran then
+printf 2 | dd of=$u bs=1 count=1 conv=notrunc 2>/dev/null && [ "$(dd if=$u bs=1 count=1 2>/dev/null)" = 2 ] && echo "@@ANDROID bisa-menulis"
 echo "@@SELESAI"; poweroff -f; sleep 60
 I
 chmod 755 rd/init rd/init.ksu rd/init.real
 
 # --- the root file system that stands in for postmarketOS ---
 mkdir -p root/sbin root/bin root/dev root/proc root/sys root/tmp; cp /opt/kt/busybox root/bin/
-for a in sh cat echo grep mount sync reboot tr ps sleep ls; do ln -s busybox root/bin/$a; done
+for a in sh cat echo grep mount sync reboot tr ps sleep ls kill pidof dd sed mkdir umount; do ln -s busybox root/bin/$a; done
 cat > root/sbin/init <<'I'
 #!/bin/busybox sh
 export PATH=/bin; exec > /dev/console 2>&1 < /dev/null
 echo "@@PMOS rootfs pid=$$ akar=$(grep ' / ' /proc/mounts | tr '\n' ';')"
 grep -qE "userdata| /data " /proc/mounts && echo "@@PMOS userdata TERPASANG"
+case "$(cat /proc/cmdline)" in *uji=macet*) echo "@@PMOS macet, tidak pernah melapor"; while :; do sleep 100; done ;; esac
 n=$(cat /boots 2>/dev/null); echo $((n + 1)) > /boots; sync; echo "@@PMOS tulis $(cat /boots) hang=$(ps | grep -c '[r]ecovery')"
+kill -USR1 $(pidof kone-jaga) && echo "@@PMOS melapor hidup"; sleep 2
+# the lock: every way to write to Android's storage must be refused
+k=0; mkdir -p /mnt
+for e in /sys/class/block/*/uevent; do n=$(sed -n 's/^DEVNAME=//p' $e); p=$(sed -n 's/^PARTNAME=//p' $e); case $n in dm-*|loop*|ram*) continue ;; esac
+  if dd if=/dev/zero of=/dev/$n bs=4096 count=1 conv=notrunc 2>/dev/null; then echo "@@PMOS TEMBUS tulis $n $p"; else k=$((k + 1)); fi
+  mount -t ext4 -o rw /dev/$n /mnt 2>/dev/null && { grep -q " /mnt ext4 rw" /proc/mounts && echo "@@PMOS TEMBUS mount $n $p"; umount /mnt; }
+done; echo "@@PMOS terkunci $k pid_max=$(cat /proc/sys/kernel/pid_max)"
 sleep 1; mount -o remount,ro /; sync; reboot -f; sleep 60
 I
 chmod 755 root/sbin/init; mke2fs -q -t ext4 -L pmos -d root rootfs.img 24M
@@ -55,14 +65,14 @@ python3 "$HERE/mklp.py" super-baik.img 64 system_a:8:sys.bin pmos:24:rootfs.img 
 python3 "$HERE/mklp.py" super-tanpa.img 64 system_a:8:sys.bin > /dev/null
 python3 "$HERE/mklp.py" super-kosong.img 64 system_a:8:sys.bin pmos:24 > /dev/null
 
-# sectors: super 2048..133119, userdata 133120..149503, uji 149504..151551
-disk() { truncate -s 80M "disk-$1.img"; printf 'label: gpt\nstart=2048, size=131072, name=super\nstart=133120, size=16384, name=userdata\nstart=149504, size=2048, name=uji\n' | sfdisk -q "disk-$1.img"
-  dd if="super-$2.img" of="disk-$1.img" bs=1M seek=1 conv=notrunc status=none; dd if=data.bin of="disk-$1.img" bs=1M seek=65 conv=notrunc status=none; }
+# MiB: super 1..65, userdata 65..73, uji 73 (the counter), nvram 74, nvdata 75, protect1 76
+disk() { truncate -s 80M "disk-$1.img"; printf 'label: gpt\nstart=2048, size=131072, name=super\nstart=133120, size=16384, name=userdata\nstart=149504, size=2048, name=uji\nstart=151552, size=2048, name=nvram\nstart=153600, size=2048, name=nvdata\nstart=155648, size=2048, name=protect1\n' | sfdisk -q "disk-$1.img"
+  dd if="super-$2.img" of="disk-$1.img" bs=1M seek=1 conv=notrunc status=none; dd if=data.bin of="disk-$1.img" bs=1M seek=65 conv=notrunc status=none; dd if=sys.bin of="disk-$1.img" bs=1M seek=74 count=3 conv=notrunc status=none; }
 sum() { dd if="disk-$1.img" bs=1M skip="$2" count="$3" status=none | sha256sum | cut -c1-16; }
-sums() { echo "gpt=$(sum "$1" 0 1) meta=$(sum "$1" 1 1) system_a=$(sum "$1" 2 8) pmos=$(sum "$1" 10 24) sisa=$(sum "$1" 34 31) userdata=$(sum "$1" 65 8)"; }
+sums() { echo "gpt=$(sum "$1" 0 1) meta=$(sum "$1" 1 1) system_a=$(sum "$1" 2 8) pmos=$(sum "$1" 10 24) sisa=$(sum "$1" 34 31) userdata=$(sum "$1" 65 8) imei=$(sum "$1" 74 3)"; }
 CMD="arm64.nomops sched_proxy_exec=0 console=ttyAMA0 loglevel=7 printk.devkmsg=on panic=0 mem=1920M ramoops.mem_address=0xbe000000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.pmsg_size=0x200000 ramoops.record_size=0x1000 ramoops.ftrace_size=0x1000"
-run() {	# NAME SUPER FLAG... : FLAG is a file for the initrd (minta, minta-lama, modul)
-  local n=$1 s=$2 d="rd-$1"; shift 2; sudo cp -a rd "$d"
+run() {	# NAME SUPER FLAG... : FLAG is a file for the initrd (minta, minta-lama), "modul", jaga=SECONDS or cmd=WORD for the kernel
+  local n=$1 s=$2 d="rd-$1" c=; shift 2; sudo cp -a rd "$d"
   for f in "$@"; do case $f in
     modul) python3 - "$art/vb" "$d/lib/modules" "$HERE/../boot-image/not-in-qemu.txt" <<'P'
 import sys, os, shutil
@@ -83,13 +93,15 @@ for f in os.listdir(src):
 print('modul: di daftar', len(load), 'berkas', n, 'dilewati', len(skip))
 P
       ;;
+    jaga=*) echo "${f#jaga=}" | sudo tee "$d/pmos/jaga" > /dev/null ;;
+    cmd=*) c=${f#cmd=} ;;
     *) sudo touch "$d/$f" ;; esac; done
   disk "$n" "$s"; sums "$n" > "awal-$n.txt"
   (cd "$d" && sudo find . | sudo cpio -o -H newc --quiet | gzip -1 > "../$d.gz")
   timeout 900 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -accel tcg,thread=multi -smp 2 -m 2048 -nographic -kernel "$img" -initrd "$d.gz" \
-    -device ufs,serial=klee,id=u0 -drive "file=disk-$n.img,format=raw,if=none,id=a" -device ufs-lu,drive=a,bus=u0,lun=0 -append "$CMD" < /dev/null > "log-$n.txt" 2>&1 || echo "qemu $n: rc $?" >> "log-$n.txt"
+    -device ufs,serial=klee,id=u0 -drive "file=disk-$n.img,format=raw,if=none,id=a" -device ufs-lu,drive=a,bus=u0,lun=0 -append "$CMD $c" < /dev/null > "log-$n.txt" 2>&1 || echo "qemu $n: rc $?" >> "log-$n.txt"
   sums "$n" > "akhir-$n.txt"
 }
-run baik baik minta & run biasa baik & run tanpa tanpa minta & run kosong kosong minta & run lama baik minta-lama &
-[ -f "$art/vb/modules.load" ] && { run modul baik minta modul & } || echo "no vb/ in $art: the run with modules is skipped"
+run baik baik minta & run biasa baik & run tanpa tanpa minta & run kosong kosong minta & run lama baik minta-lama & run macet baik minta cmd=uji=macet &
+[ -f "$art/vb/modules.load" ] && { run modul baik minta modul jaga=800 & } || echo "no vb/ in $art: the run with modules is skipped"
 wait; python3 "$HERE/cek.py" "$W"
