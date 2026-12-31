@@ -10,9 +10,10 @@ LOCK = r'kone-pmos: kunci: \d+ disk dan partisi hanya-baca, termasuk: nvram nvda
 SHUT, FREE = r'@@PMOS terkunci [1-9]\d* pid_max=32768', r'@@ANDROID bisa-menulis'
 # name: (what it shows, events that must come in this order, events that must not come, parts of the disk that must change)
 # "pmos" may always change once it was mounted: mounting writes to it.
+# The guard's line and the line of the system that reports to it come from two processes: only one of them is in the order.
 RUNS = {
     'biasa':  ('no request: Android twice', [A0, A1, FREE, END], [r'kone-pmos', ASK], set()),
-    'baik':   ('request: the other system once, then Android', [A0, ASK, r'kone-jaga: menjaga, batas 45', LOCK, IN, r'@@PMOS rootfs pid=1 akar=\S*kone_pmos / ext4 rw', r'@@PMOS tulis 1', r'@@PMOS melapor hidup', UP, SHUT, A1, FREE, END], [r'TERPASANG', r'DARURAT', DEAD, r'TEMBUS'], {'pmos'}),
+    'baik':   ('request: the other system once, then Android', [A0, ASK, r'kone-jaga: menjaga, batas 45', LOCK, IN, r'@@PMOS rootfs pid=1 akar=\S*kone_pmos / ext4 rw', r'@@PMOS tulis 1', UP, SHUT, A1, FREE, END], [r'TERPASANG', r'DARURAT', DEAD, r'TEMBUS'], {'pmos'}),
     'macet':  ('request, but the other system hangs: the guard restarts to Android', [A0, ASK, LOCK, IN, r'@@PMOS macet', DEAD, A1, FREE, END], [r'DARURAT', UP], set()),
     'tanpa':  ('request, but no partition pmos: back to Android', [A0, ASK, LOCK, r'kone-pmos: DARURAT: tidak ada partisi pmos', HOME, A1, FREE, END], [r'@@PMOS'], set()),
     'kosong': ('request, but pmos is empty: back to Android', [A0, ASK, LOCK, r'kone-pmos: DARURAT: partisi pmos tidak berisi', HOME, A1, FREE, END], [r'@@PMOS'], set()),
