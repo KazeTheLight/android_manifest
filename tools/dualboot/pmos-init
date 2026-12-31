@@ -125,22 +125,28 @@ fi
 mdev -s
 
 # --- USB network with a shell, so the phone can be reached without a screen ---
+# Not 18d1:d001: Google's Windows driver claims that id for adb, and Windows then never loads its network driver.
+# 1d6b:0104 is the Linux Foundation's id for a gadget of several functions; Windows goes by the functions then.
+# The serial port is a second way in (a COM port on Windows) for when the network does not come up.
 usb() {
 	local u= i=0 g=/sys/kernel/config/usb_gadget/kone f
 	mount -t configfs configfs /sys/kernel/config 2>/dev/null
 	while [ $i -lt 10 ]; do u=$(ls /sys/class/udc 2>/dev/null | head -n 1); [ -n "$u" ] && break; [ -f $M/modules.load ] || break; sleep 1; i=$((i + 1)); done
 	[ -n "$u" ] || { log "USB: tidak ada pengendali USB (UDC)"; return 1; }
 	mkdir -p $g/strings/0x409 $g/configs/c.1/strings/0x409 $g/functions/ncm.usb0 || { log "USB: gadget tidak bisa dibuat"; return 1; }
-	echo 0x18d1 > $g/idVendor; echo 0xd001 > $g/idProduct
+	echo 0x1d6b > $g/idVendor; echo 0x0104 > $g/idProduct
 	echo K-One > $g/strings/0x409/manufacturer; echo "POCO X8 Pro pmOS" > $g/strings/0x409/product; echo klee > $g/strings/0x409/serialnumber
-	echo NCM > $g/configs/c.1/strings/0x409/configuration
+	echo "NCM + ACM" > $g/configs/c.1/strings/0x409/configuration
 	ln -s $g/functions/ncm.usb0 $g/configs/c.1/ncm.usb0
+	mkdir $g/functions/acm.GS0 2>/dev/null && ln -s $g/functions/acm.GS0 $g/configs/c.1/acm.GS0
 	echo "$u" > $g/UDC || { log "USB: gadget tidak mau menyala di $u"; return 1; }
 	f=$(cat $g/functions/ncm.usb0/ifname 2>/dev/null); f=${f:-usb0}
 	ifconfig "$f" 172.16.42.1 netmask 255.255.255.0 up || { log "USB: $f tidak bisa dinyalakan"; return 1; }
 	printf 'start 172.16.42.2\nend 172.16.42.2\ninterface %s\noption subnet 255.255.255.0\nlease_file /tmp/udhcpd.leases\n' "$f" > /tmp/udhcpd.conf
 	: > /tmp/udhcpd.leases; udhcpd /tmp/udhcpd.conf; telnetd -b 172.16.42.1 -l /pmos/bin/sh
-	log "USB: $u hidup, telnet 172.16.42.1"
+	mdev -s
+	if [ -c /dev/ttyGS0 ]; then ( while :; do getty -n -l /pmos/bin/sh 115200 ttyGS0 vt100; sleep 2; done ) > /dev/null 2>&1 & echo $! > /tmp/getty.pid; fi
+	log "USB: $u hidup, telnet 172.16.42.1$([ -c /dev/ttyGS0 ] && echo ', port serial ada')"
 }
 # --- storage first: find super, map pmos, lock everything else. The shell over USB comes only behind the lock. ---
 t=0; s=; d=; salah=
@@ -167,7 +173,7 @@ echo 32768 > /proc/sys/kernel/pid_max
 mount -t ext4 -o noatime "$d" /sysroot || mount -t f2fs -o noatime "$d" /sysroot || darurat "partisi pmos tidak berisi sistem berkas yang dikenal"
 [ -x /sysroot/sbin/init ] || { umount /sysroot; darurat "tidak ada /sbin/init di partisi pmos"; }
 
-killall telnetd udhcpd 2>/dev/null
+kill "$(cat /tmp/getty.pid 2>/dev/null)" 2>/dev/null; killall telnetd udhcpd getty 2>/dev/null
 mkdir -p /sysroot/dev /sysroot/proc /sysroot/sys 2>/dev/null
 log "masuk ke rootfs"
 mount -o move /dev /sysroot/dev && mount -o move /sys /sysroot/sys && mount -o move /proc /sysroot/proc && exec switch_root /sysroot /sbin/init
