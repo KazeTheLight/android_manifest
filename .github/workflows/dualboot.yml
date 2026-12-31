@@ -1,0 +1,40 @@
+name: Dual boot in QEMU
+on:
+  push:
+    branches: ['pmos/**']
+    paths: ['tools/dualboot/**', 'tools/sideload/lpmap.c', '.github/workflows/dualboot.yml']
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Build run to take the kernel from (empty = the last one that passed)
+        required: false
+permissions:
+  contents: read
+  actions: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: bash tools/setup.sh
+      - name: Kernel from the last build that passed
+        run: |
+          id="${{ inputs.run }}"; [ -n "$id" ] || id=$(gh run list -R "$GITHUB_REPOSITORY" -w build-7.4.yml -s success -L 1 --json databaseId -q '.[0].databaseId')
+          echo "build run $id"; gh run download "$id" -R "$GITHUB_REPOSITORY" -n klee-7.4-pack -D ~/art
+          ls ~/art; strings ~/art/Image | grep -m1 "Linux version"
+      - name: Dual boot
+        run: bash tools/dualboot/test.sh ~/art
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dualboot-logs
+          path: |
+            ~/klee-work/dualboot/log-*.txt
+            ~/klee-work/dualboot/awal-*.txt
+            ~/klee-work/dualboot/akhir-*.txt
+          if-no-files-found: ignore
+          retention-days: 14
