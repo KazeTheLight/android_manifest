@@ -171,7 +171,8 @@ echo 32768 > /proc/sys/kernel/pid_max
 
 # --- the root file system: the logical partition "pmos" in super ---
 mount -t ext4 -o noatime "$d" /sysroot || mount -t f2fs -o noatime "$d" /sysroot || darurat "partisi pmos tidak berisi sistem berkas yang dikenal"
-[ -x /sysroot/sbin/init ] || { umount /sysroot; darurat "tidak ada /sbin/init di partisi pmos"; }
+# a link to /bin/busybox, as Alpine has it, points nowhere when looked at from here
+[ -x /sysroot/sbin/init ] || [ -L /sysroot/sbin/init ] || { umount /sysroot; darurat "tidak ada /sbin/init di partisi pmos"; }
 
 kill "$(cat /tmp/getty.pid 2>/dev/null)" 2>/dev/null; killall telnetd udhcpd getty 2>/dev/null
 mkdir -p /sysroot/dev /sysroot/proc /sysroot/sys 2>/dev/null
