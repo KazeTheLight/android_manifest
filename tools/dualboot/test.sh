@@ -26,6 +26,7 @@ k=BERSIH; [ -e /.kone-pilih ] && k=KOTOR-direktori; [ -e /proc/mounts ] && k=KOT
 mount -t proc p /proc; [ "$(grep -vc '^rootfs \|^p /proc ' /proc/mounts)" = 0 ] || k="KOTOR-$(tr '\n' ';' < /proc/mounts)"
 mount -t sysfs s /sys; mount -t tmpfs d /dev; mknod /dev/console c 5 1; mknod /dev/null c 1 3; exec > /dev/console 2>&1
 i=0; u=; while [ $i -lt 40 ]; do mdev -s; for e in /sys/class/block/*/uevent; do grep -qx PARTNAME=uji $e && u=/dev/$(sed -n 's/^DEVNAME=//p' $e); done; [ -n "$u" ] && break; sleep 1; i=$((i+1)); done
+[ -b "$u" ] || { echo "@@ANDROID tidak menemukan disk: $(for b in /sys/block/sd*; do echo "${b##*/}:$(cat $b/queue/logical_block_size):$(cat $b/size)"; done | tr '\n' ' ') $(ls /sys/class/block | tr '\n' ' ')"; poweroff -f; sleep 60; }
 n=$(dd if=$u bs=1 count=1 2>/dev/null); [ "$n" = 1 ] || n=0
 echo "@@ANDROID $n $k pmsg=$([ -c /dev/pmsg0 ] && echo ada || echo TIDAK)"
 if [ $n = 0 ]; then
@@ -66,13 +67,13 @@ python3 "$HERE/mklp.py" super-tanpa.img 64 system_a:8:sys.bin > /dev/null
 python3 "$HERE/mklp.py" super-kosong.img 64 system_a:8:sys.bin pmos:24 > /dev/null
 
 # MiB: super 1..65, userdata 65..73, uji 73 (the counter), nvram 74, nvdata 75, protect1 76
-disk() { truncate -s 80M "disk-$1.img"; printf 'label: gpt\nstart=2048, size=131072, name=super\nstart=133120, size=16384, name=userdata\nstart=149504, size=2048, name=uji\nstart=151552, size=2048, name=nvram\nstart=153600, size=2048, name=nvdata\nstart=155648, size=2048, name=protect1\n' | sfdisk -q "disk-$1.img"
+disk() { truncate -s 80M "disk-$1.img"; python3 "$HERE/mkgpt.py" "disk-$1.img" 4096 super:1:64 userdata:65:8 uji:73:1 nvram:74:1 nvdata:75:1 protect1:76:1
   dd if="super-$2.img" of="disk-$1.img" bs=1M seek=1 conv=notrunc status=none; dd if=data.bin of="disk-$1.img" bs=1M seek=65 conv=notrunc status=none; dd if=sys.bin of="disk-$1.img" bs=1M seek=74 count=3 conv=notrunc status=none; }
 sum() { dd if="disk-$1.img" bs=1M skip="$2" count="$3" status=none | sha256sum | cut -c1-16; }
 sums() { echo "gpt=$(sum "$1" 0 1) meta=$(sum "$1" 1 1) system_a=$(sum "$1" 2 8) pmos=$(sum "$1" 10 24) sisa=$(sum "$1" 34 31) userdata=$(sum "$1" 65 8) imei=$(sum "$1" 74 3)"; }
 CMD="arm64.nomops sched_proxy_exec=0 console=ttyAMA0 loglevel=7 printk.devkmsg=on panic=0 mem=1920M ramoops.mem_address=0xbe000000 ramoops.mem_size=0x410000 ramoops.console_size=0x200000 ramoops.pmsg_size=0x200000 ramoops.record_size=0x1000 ramoops.ftrace_size=0x1000"
 run() {	# NAME SUPER FLAG... : FLAG is a file for the initrd (minta, minta-lama), "modul", jaga=SECONDS or cmd=WORD for the kernel
-  local n=$1 s=$2 d="rd-$1" c=; shift 2; sudo cp -a rd "$d"
+  local n=$1 s=$2 d="rd-$1" c= t0=$SECONDS; shift 2; sudo cp -a rd "$d"
   for f in "$@"; do case $f in
     modul) python3 - "$art/vb" "$d/lib/modules" "$HERE/../boot-image/not-in-qemu.txt" <<'P'
 import sys, os, shutil
@@ -98,9 +99,9 @@ P
     *) sudo touch "$d/$f" ;; esac; done
   disk "$n" "$s"; sums "$n" > "awal-$n.txt"
   (cd "$d" && sudo find . | sudo cpio -o -H newc --quiet | gzip -1 > "../$d.gz")
-  timeout 900 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -accel tcg,thread=multi -smp 2 -m 2048 -nographic -kernel "$img" -initrd "$d.gz" \
+  timeout 600 qemu-system-aarch64 -M virt,gic-version=3 -cpu max,pauth-impdef=on -accel tcg,thread=multi -smp 2 -m 2048 -nographic -kernel "$img" -initrd "$d.gz" \
     -device ufs,serial=klee,id=u0 -drive "file=disk-$n.img,format=raw,if=none,id=a" -device ufs-lu,drive=a,bus=u0,lun=0 -append "$CMD $c" < /dev/null > "log-$n.txt" 2>&1 || echo "qemu $n: rc $?" >> "log-$n.txt"
-  sums "$n" > "akhir-$n.txt"
+  sums "$n" > "akhir-$n.txt"; echo "run $n: finished after $((SECONDS - t0)) s, $(grep -ac '@@ANDROID [01]' "log-$n.txt") boots of Android"
 }
 run baik baik minta & run biasa baik & run tanpa tanpa minta & run kosong kosong minta & run lama baik minta-lama & run macet baik minta cmd=uji=macet &
 [ -f "$art/vb/modules.load" ] && { run modul baik minta modul jaga=800 & } || echo "no vb/ in $art: the run with modules is skipped"
